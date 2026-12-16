@@ -1,6 +1,7 @@
 import gaanaCoreRaw from '../api/gaanaCore.ts?raw';
 import workerRaw from '../../cloudflare/src/worker.ts?raw';
 import pagesFunctionRaw from '../../cloudflare/functions/api/[[route]].ts?raw';
+import pagesIndexRaw from '../../cloudflare/functions/api/index.ts?raw';
 import wranglerTomlRaw from '../../cloudflare/wrangler.toml?raw';
 import wranglerWorkerTomlRaw from '../../cloudflare/wrangler.worker.toml?raw';
 import publicIndexRaw from '../../cloudflare/public/index.html?raw';
@@ -26,6 +27,14 @@ export const CLOUDFLARE_FILES: CloudflareFileItem[] = [
     language: 'typescript',
     summary: 'Catch-all Pages Function handling all /api/* routes with safe Edge Cache.',
     content: pagesFunctionRaw,
+  },
+  {
+    id: 'pages-index',
+    path: 'functions/api/index.ts',
+    label: 'Pages /api Root Handler',
+    language: 'typescript',
+    summary: 'Routes /api directly to the catch-all Pages Function handler.',
+    content: pagesIndexRaw,
   },
   {
     id: 'worker',

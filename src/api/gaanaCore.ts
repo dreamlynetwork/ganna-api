@@ -141,13 +141,19 @@ async function safeFetch(
   const method = (init.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     ...GAANA_HEADERS,
-    ...(method === 'POST' ? { Origin: 'https://gaana.com' } : {}),
+    ...(method === 'POST'
+      ? {
+          Origin: 'https://gaana.com',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        }
+      : {}),
     ...((init.headers as Record<string, string>) || {}),
   };
 
   try {
     return await fetch(targetUrl, {
       ...init,
+      ...(method === 'POST' && init.body === undefined ? { body: '' } : {}),
       headers,
       signal: controller.signal,
     });
@@ -515,14 +521,29 @@ export async function getAlbums(options: {
 } = {}) {
   const seokey = sanitizeSeokey(options.seokey);
   if (seokey) {
-    let data = await fetchJson<any>(
-      `https://gaana.com/apiv2?type=albumDetail&seokey=${encodeURIComponent(seokey)}`,
-      'POST'
-    );
-    if (!data?.tracks?.length) {
+    let data: any = {};
+    try {
       data = await fetchJson<any>(
-        `https://apiv2.gaana.com/album/detail?st=hls&pkc=true&request_type=web&seokey=${encodeURIComponent(seokey)}`
+        `https://gaana.com/apiv2?type=albumDetail&seokey=${encodeURIComponent(seokey)}`,
+        'POST'
       );
+    } catch {
+      data = {};
+    }
+    if (!data?.tracks?.length) {
+      try {
+        data = await fetchJson<any>(
+          `https://apiv2.gaana.com/album/detail?st=hls&pkc=true&request_type=web&seokey=${encodeURIComponent(seokey)}`
+        );
+      } catch {
+        data = {};
+      }
+    }
+    if (!data?.tracks?.length) {
+      const ssr = await fetchSsrState(`/album/${seokey}`);
+      if (ssr?.album?.albumDetail) {
+        data = ssr.album.albumDetail;
+      }
     }
     const albumMeta = data?.album || {};
     const tracks = (data?.tracks || []).map((t: any, i: number) => mapRawTrack(t, i));
@@ -671,10 +692,21 @@ export async function getPlaylists(options: {
 } = {}) {
   const seokey = sanitizeSeokey(options.seokey);
   if (seokey) {
-    const pl = await fetchJson<any>(
-      `https://gaana.com/apiv2?type=playlistDetail&seokey=${encodeURIComponent(seokey)}`,
-      'POST'
-    );
+    let pl: any = {};
+    try {
+      pl = await fetchJson<any>(
+        `https://gaana.com/apiv2?type=playlistDetail&seokey=${encodeURIComponent(seokey)}`,
+        'POST'
+      );
+    } catch {
+      pl = {};
+    }
+    if (!pl?.tracks?.length) {
+      const ssr = await fetchSsrState(`/playlist/${seokey}`);
+      if (ssr?.playlist?.playlistDetail) {
+        pl = ssr.playlist.playlistDetail;
+      }
+    }
     const meta = pl?.playlist || {};
     const tracks = (pl?.tracks || []).map((t: any, i: number) => mapRawTrack(t, i));
     return {
