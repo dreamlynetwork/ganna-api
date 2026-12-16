@@ -50,8 +50,8 @@ const GAANA_HEADERS: Record<string, string> = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   Accept: 'application/json, text/plain, */*',
+  'Accept-Language': 'en-US,en;q=0.9',
   Referer: 'https://gaana.com/',
-  Origin: 'https://gaana.com',
 };
 
 export interface GaanaTrack {
@@ -134,15 +134,26 @@ async function safeFetch(
   if (parsed.protocol !== 'https:' || !ALLOWED_UPSTREAM_HOSTS.has(parsed.hostname)) {
     throw new Error(`Blocked upstream host: ${parsed.hostname}`);
   }
-  const res = await fetch(targetUrl, {
-    ...init,
-    headers: {
-      ...GAANA_HEADERS,
-      ...(init.headers || {}),
-    },
-    signal: AbortSignal.timeout(12000),
-  });
-  return res;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+
+  const method = (init.method || 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    ...GAANA_HEADERS,
+    ...(method === 'POST' ? { Origin: 'https://gaana.com' } : {}),
+    ...((init.headers as Record<string, string>) || {}),
+  };
+
+  try {
+    return await fetch(targetUrl, {
+      ...init,
+      headers,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function fetchJson<T = any>(
@@ -157,7 +168,11 @@ async function fetchJson<T = any>(
   if (!text || text === 'OK') {
     return {} as T;
   }
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return {} as T;
+  }
 }
 
 async function fetchSsrState(pagePath: string): Promise<any> {
@@ -178,7 +193,11 @@ async function fetchSsrState(pagePath: string): Promise<any> {
   while ((match = scriptRegex.exec(html)) !== null) {
     const body = match[1].trim();
     if (body.startsWith('{"global":')) {
-      return JSON.parse(body);
+      try {
+        return JSON.parse(body);
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -254,9 +273,14 @@ export async function getCharts(options: {
   const country = normalizeCountry(options.country || 'in');
   const category = (options.category || 'all').toLowerCase();
 
-  let data = await fetchJson<any>(
-    `https://charts.gaana.com/v1/charts/homepage/?lang=${encodeURIComponent(lang)}&c=${encodeURIComponent(country)}`
-  );
+  let data: any = {};
+  try {
+    data = await fetchJson<any>(
+      `https://charts.gaana.com/v1/charts/homepage/?lang=${encodeURIComponent(lang)}&c=${encodeURIComponent(country)}`
+    );
+  } catch {
+    data = {};
+  }
 
   if (!data?.response?.weekly_data) {
     const ssr = await fetchSsrState('/charts');

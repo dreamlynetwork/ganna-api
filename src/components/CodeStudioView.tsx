@@ -34,8 +34,8 @@ export function CodeStudioView() {
     setTimeout(() => setCopiedCmd(null), 1600);
   };
 
-  const workerCmd = 'npm install && npx wrangler deploy';
-  const pagesCmd = 'mkdir -p public && npx wrangler pages deploy public';
+  const workerCmd = 'npm install && npx wrangler deploy -c wrangler.worker.toml';
+  const pagesCmd = 'npm install && npx wrangler pages deploy public';
 
   return (
     <div className="space-y-6">

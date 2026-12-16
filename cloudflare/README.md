@@ -2,22 +2,27 @@
 
 Production-ready Gaana Music API built on standard Web Fetch APIs with zero Node-only dependencies and built-in Cloudflare Edge caching (`caches.default`).
 
+## Deploy to Cloudflare Pages (Zero Config)
+
+`wrangler.toml`, `public/index.html`, and `functions/api/[[route]].ts` are ready out of the box:
+
+```bash
+npm install
+npx wrangler pages dev public
+npx wrangler pages deploy public
+```
+
+If connecting the full repository to Cloudflare Pages via Git:
+- **Build command**: `npm run build`
+- **Build output directory**: `dist`
+- Root `functions/api/[[route]].ts` and `wrangler.toml` are picked up automatically.
+
 ## Deploy to Cloudflare Workers
 
 ```bash
 npm install
-npx wrangler dev          # Local preview at http://localhost:8787
-npx wrangler deploy       # Deploy globally to *.workers.dev
-```
-
-## Deploy to Cloudflare Pages
-
-Create a `public/index.html` (or build your frontend into `public/`) and deploy with Pages Functions (`functions/api/[[route]].ts` handles all `/api/*` routes automatically):
-
-```bash
-mkdir -p public && echo "<h1>Gaana Edge API</h1>" > public/index.html
-npx wrangler pages dev public
-npx wrangler pages deploy public
+npx wrangler dev -c wrangler.worker.toml
+npx wrangler deploy -c wrangler.worker.toml
 ```
 
 ## Endpoints

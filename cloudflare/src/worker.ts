@@ -10,7 +10,7 @@ interface WorkerExecutionContext {
 
 /**
  * Cloudflare Worker Entrypoint
- * Deploy: npx wrangler deploy
+ * Deploy: npx wrangler deploy -c wrangler.worker.toml
  */
 export default {
   async fetch(
@@ -27,23 +27,37 @@ export default {
     const cacheKey = new Request(request.url, { method: 'GET' });
 
     if (request.method === 'GET' && edgeCache) {
-      const cached = await edgeCache.match(cacheKey);
-      if (cached) {
-        const hit = new Response(cached.body, cached);
-        hit.headers.set('X-Edge-Cache', 'HIT');
-        return hit;
+      try {
+        const cached = await edgeCache.match(cacheKey);
+        if (cached) {
+          const hit = new Response(cached.body, cached);
+          hit.headers.set('X-Edge-Cache', 'HIT');
+          return hit;
+        }
+      } catch {
+        // Proceed without cache if unavailable
       }
     }
 
     const response = await handleGaanaApiRequest(request);
 
-    if (request.method === 'GET' && response.status === 200 && edgeCache) {
-      const ttl = Math.max(60, Number(env.CACHE_TTL_SECONDS || 300));
-      const toCache = new Response(response.clone().body, response);
-      toCache.headers.set('Cache-Control', `public, max-age=${ttl}, s-maxage=${ttl * 2}`);
-      toCache.headers.set('X-Edge-Cache', 'MISS');
-      ctx.waitUntil(edgeCache.put(cacheKey, toCache.clone()));
-      return toCache;
+    if (request.method === 'GET' && response.status === 200) {
+      const ttl = Math.max(60, Number(env?.CACHE_TTL_SECONDS || 300));
+      const bodyText = await response.text();
+      const headers = new Headers(response.headers);
+      headers.set('Cache-Control', `public, max-age=${ttl}, s-maxage=${ttl * 2}`);
+      headers.set('X-Edge-Cache', 'MISS');
+
+      if (edgeCache) {
+        try {
+          const cacheCopy = new Response(bodyText, { status: 200, headers });
+          ctx.waitUntil(edgeCache.put(cacheKey, cacheCopy));
+        } catch {
+          // Ignore cache write errors
+        }
+      }
+
+      return new Response(bodyText, { status: 200, headers });
     }
 
     return response;

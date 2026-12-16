@@ -2,6 +2,8 @@ import gaanaCoreRaw from '../api/gaanaCore.ts?raw';
 import workerRaw from '../../cloudflare/src/worker.ts?raw';
 import pagesFunctionRaw from '../../cloudflare/functions/api/[[route]].ts?raw';
 import wranglerTomlRaw from '../../cloudflare/wrangler.toml?raw';
+import wranglerWorkerTomlRaw from '../../cloudflare/wrangler.worker.toml?raw';
+import publicIndexRaw from '../../cloudflare/public/index.html?raw';
 import cfPackageJsonRaw from '../../cloudflare/package.json?raw';
 import cfTsconfigRaw from '../../cloudflare/tsconfig.json?raw';
 import cfReadmeRaw from '../../cloudflare/README.md?raw';
@@ -11,12 +13,20 @@ export interface CloudflareFileItem {
   id: string;
   path: string;
   label: string;
-  language: 'typescript' | 'toml' | 'json' | 'markdown';
+  language: 'typescript' | 'toml' | 'json' | 'markdown' | 'html';
   summary: string;
   content: string;
 }
 
 export const CLOUDFLARE_FILES: CloudflareFileItem[] = [
+  {
+    id: 'pages',
+    path: 'functions/api/[[route]].ts',
+    label: 'Cloudflare Pages Function',
+    language: 'typescript',
+    summary: 'Catch-all Pages Function handling all /api/* routes with safe Edge Cache.',
+    content: pagesFunctionRaw,
+  },
   {
     id: 'worker',
     path: 'src/worker.ts',
@@ -24,14 +34,6 @@ export const CLOUDFLARE_FILES: CloudflareFileItem[] = [
     language: 'typescript',
     summary: 'Standalone Cloudflare Worker with Edge Cache API (caches.default) and CORS.',
     content: workerRaw,
-  },
-  {
-    id: 'pages',
-    path: 'functions/api/[[route]].ts',
-    label: 'Cloudflare Pages Function',
-    language: 'typescript',
-    summary: 'Catch-all Pages Function handling all /api/* routes with zero config.',
-    content: pagesFunctionRaw,
   },
   {
     id: 'core',
@@ -42,19 +44,35 @@ export const CLOUDFLARE_FILES: CloudflareFileItem[] = [
     content: gaanaCoreRaw,
   },
   {
-    id: 'wrangler',
+    id: 'wrangler-pages',
     path: 'wrangler.toml',
-    label: 'Wrangler Config',
+    label: 'Pages Wrangler Config',
     language: 'toml',
-    summary: 'Unified wrangler.toml for both Cloudflare Workers and Cloudflare Pages.',
+    summary: 'Valid Cloudflare Pages wrangler.toml pointing to public/ without conflicting main.',
     content: wranglerTomlRaw,
+  },
+  {
+    id: 'wrangler-worker',
+    path: 'wrangler.worker.toml',
+    label: 'Worker Wrangler Config',
+    language: 'toml',
+    summary: 'Dedicated Wrangler config for standalone Cloudflare Workers deployment.',
+    content: wranglerWorkerTomlRaw,
+  },
+  {
+    id: 'public-index',
+    path: 'public/index.html',
+    label: 'Pages Index Landing',
+    language: 'html',
+    summary: 'Static landing page with clickable /api/* links for Cloudflare Pages.',
+    content: publicIndexRaw,
   },
   {
     id: 'package',
     path: 'package.json',
     label: 'Cloudflare Package',
     language: 'json',
-    summary: 'Wrangler dev and deploy scripts for Workers and Pages.',
+    summary: 'Wrangler dev and deploy scripts for Pages and Workers.',
     content: cfPackageJsonRaw,
   },
   {
