@@ -1,0 +1,6 @@
+{
+  "name": "Gaana Edge API",
+  "description": "Complete Gaana Music API explorer and production Cloudflare Workers & Pages codebase covering charts, new songs across 6 languages, moods & genres, albums, top artists, playlists, radio, and podcasts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

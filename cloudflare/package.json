@@ -1,0 +1,16 @@
+{
+  "name": "gaana-edge-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy",
+    "dev:pages": "wrangler pages dev public",
+    "deploy:pages": "wrangler pages deploy public"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "wrangler": "^3.99.0"
+  }
+}
