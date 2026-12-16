@@ -11,6 +11,22 @@ export interface EndpointSpec {
 
 export const ENDPOINT_SPECS: EndpointSpec[] = [
   {
+    id: 'new-songs',
+    route: '/api/new-songs',
+    category: 'New Releases & Songs',
+    params: 'lang (All 16 Gaana languages), country, page (1+), pages (1-10)',
+    description: 'Fetches gaana.com/newrelease/ albums and full curated song feeds with decrypted HLS stream URLs.',
+    sampleQuery: '/api/new-songs?lang=Tamil&country=in&page=1&pages=2',
+  },
+  {
+    id: 'old-songs',
+    route: '/api/old-songs',
+    category: 'Old Songs',
+    params: 'lang (Tamil | Hindi | Malayalam | Telugu | Kannada | ...), page (1+), pages (1-10)',
+    description: 'Fetches classic & retro tracks from gaana.com/old-songs/ across languages with multi-page batching.',
+    sampleQuery: '/api/old-songs?lang=Tamil&page=1&pages=3',
+  },
+  {
     id: 'charts',
     route: '/api/charts',
     category: 'Charts',
@@ -19,51 +35,59 @@ export const ENDPOINT_SPECS: EndpointSpec[] = [
     sampleQuery: '/api/charts?lang=Tamil&country=in&category=all',
   },
   {
-    id: 'new-songs',
-    route: '/api/new-songs',
-    category: 'New Songs',
-    params: 'lang (Tamil | Malayalam | English | Hindi | Telugu | Kannada), country',
-    description: 'Combines language-specific charts and fresh curated Top-50 playlists for latest tracks.',
-    sampleQuery: '/api/new-songs?lang=Malayalam&country=in',
-  },
-  {
-    id: 'moods-genres',
-    route: '/api/moods-genres',
-    category: 'Moods & Genres',
-    params: 'seokey (optional), limit (1-100)',
-    description: 'Lists moods, occasions, and genre collections, or returns tracks for a specific genre/mood seokey.',
-    sampleQuery: '/api/moods-genres',
+    id: 'playlists',
+    route: '/api/playlists',
+    category: 'Playlists',
+    params: 'lang, category (top-charts | top-playlists | just-arrived | retro | indie), page (0+), pages (1-15), seokey',
+    description: 'Discovers unlimited gaana.com/playlist/ feeds across pages or expands full playlist tracks with HLS streams.',
+    sampleQuery: '/api/playlists?lang=Tamil&category=top-charts&page=0&pages=3',
   },
   {
     id: 'albums',
     route: '/api/albums',
     category: 'Albums',
-    params: 'lang, country, seokey (optional for full album tracklist)',
-    description: 'Lists charted/new albums by language or returns full album metadata and tracklisting.',
-    sampleQuery: '/api/albums?seokey=aashiqui-2',
+    params: 'lang, country, page (0+), pages (1-15), seokey (optional for full album tracklist)',
+    description: 'Lists unlimited gaana.com/album releases with pagination or returns full album tracklisting with HLS streams.',
+    sampleQuery: '/api/albums?lang=Tamil&page=0&pages=3',
+  },
+  {
+    id: 'moods-genres',
+    route: '/api/genres',
+    category: 'Genres & Moods',
+    params: 'seokey (optional), limit (default 500)',
+    description: 'Lists all 200 gaana.com/genre categories, moods, and curated collections or full genre tracklists.',
+    sampleQuery: '/api/moods-genres',
+  },
+  {
+    id: 'music-labels',
+    route: '/api/music-labels',
+    category: 'Music Labels',
+    params: 'page (0+), limit (1-500, default 200), seokey (optional e.g. t-series)',
+    description: 'Lists 8,000+ music labels from gaana.com/music-label with pagination or fetches albums under a specific label.',
+    sampleQuery: '/api/music-labels?page=0&limit=200',
   },
   {
     id: 'artists',
     route: '/api/artists',
     category: 'Top Artists',
-    params: 'lang, country, page (0-25), seokey (optional for artist profile)',
-    description: 'Returns charted and global top artists, or full artist bio stats and top tracks.',
-    sampleQuery: '/api/artists?lang=Tamil&page=0',
+    params: 'lang, country, page (0+), pages (1-15), seokey (optional for artist profile, songs, albums, playlists)',
+    description: 'Returns charted and unlimited paginated global artists plus artist profile, tracks, albums, and playlists.',
+    sampleQuery: '/api/artists?lang=Tamil&page=0&pages=3',
   },
   {
-    id: 'playlists',
-    route: '/api/playlists',
-    category: 'Playlists',
-    params: 'lang, category (top-charts | top-playlists | just-arrived | retro | indie), seokey',
-    description: 'Discovers editorial playlists across categories or expands complete playlist tracks.',
-    sampleQuery: '/api/playlists?lang=Tamil&category=top-charts',
+    id: 'stream',
+    route: '/api/stream',
+    category: 'Full Song Stream',
+    params: 'seokey (required), quality (high | medium | auto)',
+    description: 'Decrypts Gaana AES-128-CBC stream payloads into playable full-length 128k/64k/auto HLS (.m3u8) URLs.',
+    sampleQuery: '/api/stream?seokey=tum-hi-ho&quality=high',
   },
   {
     id: 'radio',
     route: '/api/radio',
     category: 'Radio',
-    params: 'category (popular | artist | mood | latest), seokey (optional live queue)',
-    description: 'Lists live Gaana Radio stations or retrieves the active track stream queue for a station.',
+    params: 'category (popular | artist | mood | latest), seokey (optional)',
+    description: 'Lists all live Gaana Radio stations or retrieves station details & related stations.',
     sampleQuery: '/api/radio?category=popular',
   },
   {
@@ -71,24 +95,16 @@ export const ENDPOINT_SPECS: EndpointSpec[] = [
     route: '/api/podcasts',
     category: 'Podcasts',
     params: 'seokey (optional for podcast episodes)',
-    description: 'Parses Gaana Podcast Originals, News, Personalities, and Global shows, plus show details.',
+    description: 'Parses Gaana Podcast Originals, News, Personalities, and Global shows, plus episodes.',
     sampleQuery: '/api/podcasts',
   },
   {
     id: 'search',
     route: '/api/search',
     category: 'Search',
-    params: 'q (search query), page',
-    description: 'Unified search returning matched tracks, albums, playlists, and artists.',
-    sampleQuery: '/api/search?q=anirudh&page=0',
-  },
-  {
-    id: 'song',
-    route: '/api/song',
-    category: 'Song Info',
-    params: 'seokey (required)',
-    description: 'Retrieves detailed track metadata, album links, artwork, and popularity figures.',
-    sampleQuery: '/api/song?seokey=tum-hi-ho',
+    params: 'q (search query), page (0+), pages (1-10)',
+    description: 'Multi-page unified search returning matched tracks, albums, playlists, and artists.',
+    sampleQuery: '/api/search?q=anirudh&page=0&pages=2',
   },
 ];
 
@@ -137,7 +153,7 @@ export function EndpointDocsView({ onTryEndpoint }: EndpointDocsViewProps) {
                 <td className="py-3.5 px-6 text-right whitespace-nowrap">
                   <button
                     type="button"
-                    onClick={() => onTryEndpoint(spec.id, spec.sampleQuery)}
+                    onClick={() => onTryEndpoint(spec.id === 'stream' ? 'song' : spec.id, spec.sampleQuery)}
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:border-rose-300 hover:text-rose-700 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     Test Live

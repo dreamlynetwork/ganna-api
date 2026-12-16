@@ -19,15 +19,18 @@
     <p>Cloudflare Pages Functions are active under <code>/api/*</code>. Test any endpoint below:</p>
     <ul>
       <li><a href="/api/health">/api/health</a> — Endpoint directory</li>
-      <li><a href="/api/charts?lang=Tamil&country=in">/api/charts?lang=Tamil&amp;country=in</a> — Live Gaana Charts</li>
-      <li><a href="/api/new-songs?lang=Tamil">/api/new-songs?lang=Tamil</a> — New Songs (Tamil, Malayalam, English, Hindi, Telugu, Kannada)</li>
-      <li><a href="/api/moods-genres">/api/moods-genres</a> — Moods &amp; Genres</li>
-      <li><a href="/api/albums?lang=Hindi">/api/albums?lang=Hindi</a> — Albums</li>
-      <li><a href="/api/artists?lang=All">/api/artists?lang=All</a> — Top Artists</li>
-      <li><a href="/api/playlists?lang=Tamil">/api/playlists?lang=Tamil</a> — Playlists</li>
+      <li><a href="/api/charts?lang=Tamil&country=in">/api/charts?lang=Tamil&amp;country=in</a> — Live Gaana Charts (All 16 Languages)</li>
+      <li><a href="/api/new-songs?lang=Tamil&page=1&pages=2">/api/new-songs?lang=Tamil</a> — New Songs &amp; Releases</li>
+      <li><a href="/api/old-songs?lang=Tamil&page=1&pages=3">/api/old-songs?lang=Tamil</a> — Classic &amp; Old Songs</li>
+      <li><a href="/api/moods-genres">/api/moods-genres</a> &amp; <a href="/api/genres">/api/genres</a> — All 200 Genres &amp; Moods</li>
+      <li><a href="/api/albums?lang=Tamil&page=0&pages=3">/api/albums?lang=Tamil</a> — Albums (Unlimited Pagination)</li>
+      <li><a href="/api/artists?lang=All&page=0&pages=3">/api/artists?lang=All</a> — Top Artists (Unlimited Pagination)</li>
+      <li><a href="/api/playlists?lang=Tamil&page=0&pages=3">/api/playlists?lang=Tamil</a> — Playlists (Unlimited Pagination)</li>
+      <li><a href="/api/music-labels?page=0&limit=200">/api/music-labels?page=0</a> — Music Labels (8,000+ Labels)</li>
       <li><a href="/api/radio?category=popular">/api/radio?category=popular</a> — Radio</li>
       <li><a href="/api/podcasts">/api/podcasts</a> — Podcasts</li>
-      <li><a href="/api/search?q=anirudh">/api/search?q=anirudh</a> — Search</li>
+      <li><a href="/api/stream?seokey=tum-hi-ho&quality=high">/api/stream?seokey=tum-hi-ho</a> — Full-Song Decrypted HLS (.m3u8)</li>
+      <li><a href="/api/search?q=anirudh&page=0&pages=2">/api/search?q=anirudh</a> — Multi-Page Search</li>
     </ul>
   </body>
 </html>

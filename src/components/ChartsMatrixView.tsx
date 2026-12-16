@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, TrendingUp } from 'lucide-react';
+import { Play, RefreshCw, TrendingUp } from 'lucide-react';
 import { ArtworkThumb } from './ArtworkThumb';
+import { PlayableTrack } from './AudioPlayerBar';
 
 const CHART_LANGUAGES = [
   'All',
@@ -10,6 +11,16 @@ const CHART_LANGUAGES = [
   'Hindi',
   'Telugu',
   'Kannada',
+  'Punjabi',
+  'Bengali',
+  'Marathi',
+  'Gujarati',
+  'Bhojpuri',
+  'Haryanvi',
+  'Urdu',
+  'Assamese',
+  'Rajasthani',
+  'Odia',
 ];
 
 const COUNTRIES = [
@@ -24,9 +35,10 @@ const COUNTRIES = [
 
 interface ChartsMatrixViewProps {
   onInspectDetail: (endpoint: 'albums' | 'playlists' | 'artists' | 'song', seokey: string) => void;
+  onPlayTrack: (track: PlayableTrack, queue: PlayableTrack[]) => void;
 }
 
-export function ChartsMatrixView({ onInspectDetail }: ChartsMatrixViewProps) {
+export function ChartsMatrixView({ onInspectDetail, onPlayTrack }: ChartsMatrixViewProps) {
   const [lang, setLang] = useState('Tamil');
   const [country, setCountry] = useState('in');
   const [activeTab, setActiveTab] = useState<'songs' | 'albums' | 'playlists' | 'artists'>('songs');
@@ -80,7 +92,7 @@ export function ChartsMatrixView({ onInspectDetail }: ChartsMatrixViewProps) {
               Gaana Charts Explorer
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Live data synchronized from <span className="font-mono text-slate-800">gaana.com/charts</span> across songs, albums, playlists, and artists.
+              Live data synchronized from <span className="font-mono text-slate-800">gaana.com/charts</span> across all 16 languages.
               {payload?.duration?.startTime && (
                 <span className="ml-2 text-slate-500 tabular-nums">
                   · Window {payload.duration.startTime} to {payload.duration.endTime}
@@ -90,6 +102,18 @@ export function ChartsMatrixView({ onInspectDetail }: ChartsMatrixViewProps) {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value)}
+              aria-label="Chart language"
+              className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
+            >
+              {CHART_LANGUAGES.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
             <select
               value={country}
               onChange={(e) => setCountry(e.target.value)}
@@ -114,7 +138,7 @@ export function ChartsMatrixView({ onInspectDetail }: ChartsMatrixViewProps) {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg w-fit">
-          {CHART_LANGUAGES.map((item) => (
+          {['All', 'Tamil', 'Malayalam', 'English', 'Hindi', 'Telugu', 'Kannada', 'Punjabi', 'Bengali'].map((item) => (
             <button
               key={item}
               type="button"
@@ -195,7 +219,7 @@ export function ChartsMatrixView({ onInspectDetail }: ChartsMatrixViewProps) {
                 <th className="py-3 px-4">Title</th>
                 <th className="py-3 px-4">Details</th>
                 <th className="py-3 px-4 text-right">Streams</th>
-                <th className="py-3 px-6 text-right">Inspect</th>
+                <th className="py-3 px-6 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -243,29 +267,41 @@ export function ChartsMatrixView({ onInspectDetail }: ChartsMatrixViewProps) {
                       {item.streams ? Number(item.streams).toLocaleString() : '—'}
                     </td>
                     <td className="py-3 px-6 text-right whitespace-nowrap">
-                      {item.seokey ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onInspectDetail(
-                              activeTab === 'songs'
-                                ? 'song'
-                                : activeTab === 'albums'
-                                  ? 'albums'
-                                  : activeTab === 'playlists'
-                                    ? 'playlists'
-                                    : 'artists',
-                              item.seokey
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-md transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          <TrendingUp className="w-3 h-3" />
-                          Inspect
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
+                      <div className="inline-flex items-center gap-2">
+                        {activeTab === 'songs' && item.seokey && (
+                          <button
+                            type="button"
+                            onClick={() => onPlayTrack(item, songs)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Play className="w-3 h-3" />
+                            Play
+                          </button>
+                        )}
+                        {item.seokey ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onInspectDetail(
+                                activeTab === 'songs'
+                                  ? 'song'
+                                  : activeTab === 'albums'
+                                    ? 'albums'
+                                    : activeTab === 'playlists'
+                                      ? 'playlists'
+                                      : 'artists',
+                                item.seokey
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <TrendingUp className="w-3 h-3" />
+                            Inspect
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

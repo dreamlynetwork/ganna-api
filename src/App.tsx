@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Building2,
   Check,
+  Clock,
   Copy,
   Disc3,
   Download,
@@ -17,6 +19,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { ArtworkThumb } from './components/ArtworkThumb';
+import { AudioPlayerBar, PlayableTrack } from './components/AudioPlayerBar';
 import { ChartsMatrixView } from './components/ChartsMatrixView';
 import { CodeStudioView } from './components/CodeStudioView';
 import { EndpointDocsView } from './components/EndpointDocsView';
@@ -26,11 +29,13 @@ type TopView = 'explorer' | 'charts' | 'docs' | 'code';
 
 type ModuleId =
   | 'new-songs'
+  | 'old-songs'
   | 'charts'
   | 'moods-genres'
   | 'albums'
   | 'artists'
   | 'playlists'
+  | 'music-labels'
   | 'radio'
   | 'podcasts'
   | 'search'
@@ -44,18 +49,39 @@ interface SidebarModule {
 }
 
 const SIDEBAR_MODULES: SidebarModule[] = [
-  { id: 'new-songs', label: 'New Songs', route: '/api/new-songs', icon: Music2 },
+  { id: 'new-songs', label: 'New Releases', route: '/api/new-songs', icon: Music2 },
+  { id: 'old-songs', label: 'Old Songs', route: '/api/old-songs', icon: Clock },
   { id: 'charts', label: 'Charts', route: '/api/charts', icon: TrendingUp },
-  { id: 'moods-genres', label: 'Moods & Genres', route: '/api/moods-genres', icon: Sparkles },
-  { id: 'albums', label: 'Albums', route: '/api/albums', icon: Disc3 },
-  { id: 'artists', label: 'Top Artists', route: '/api/artists', icon: UserRound },
   { id: 'playlists', label: 'Playlists', route: '/api/playlists', icon: ListMusic },
+  { id: 'albums', label: 'Albums', route: '/api/albums', icon: Disc3 },
+  { id: 'moods-genres', label: 'Genres & Moods', route: '/api/genres', icon: Sparkles },
+  { id: 'music-labels', label: 'Music Labels', route: '/api/music-labels', icon: Building2 },
+  { id: 'artists', label: 'Top Artists', route: '/api/artists', icon: UserRound },
   { id: 'radio', label: 'Radio', route: '/api/radio', icon: Radio },
   { id: 'podcasts', label: 'Podcasts', route: '/api/podcasts', icon: Mic2 },
   { id: 'search', label: 'Search & Song', route: '/api/search', icon: Search },
 ];
 
-const LANGUAGES = ['Tamil', 'Malayalam', 'English', 'Hindi', 'Telugu', 'Kannada', 'All'];
+const LANGUAGES = [
+  'All',
+  'Hindi',
+  'English',
+  'Punjabi',
+  'Telugu',
+  'Tamil',
+  'Bhojpuri',
+  'Bengali',
+  'Malayalam',
+  'Kannada',
+  'Marathi',
+  'Gujarati',
+  'Haryanvi',
+  'Urdu',
+  'Assamese',
+  'Rajasthani',
+  'Odia',
+];
+
 const COUNTRIES = [
   { key: 'in', label: 'India' },
   { key: 'global', label: 'Global' },
@@ -75,6 +101,7 @@ export default function App() {
   const [chartCategory, setChartCategory] = useState<string>('all');
   const [playlistCategory, setPlaylistCategory] = useState<string>('top-charts');
   const [radioCategory, setRadioCategory] = useState<string>('popular');
+  const [page, setPage] = useState<number>(0);
   const [seokey, setSeokey] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('anirudh');
 
@@ -89,20 +116,37 @@ export default function App() {
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
 
+  // Full Song Audio Player state
+  const [activeTrack, setActiveTrack] = useState<PlayableTrack | null>(null);
+  const [playerQueue, setPlayerQueue] = useState<PlayableTrack[]>([]);
+  const [loadingStream, setLoadingStream] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [audioQuality, setAudioQuality] = useState<'high' | 'medium' | 'auto'>('high');
+
   const computedUrl = useMemo(() => {
     const params = new URLSearchParams();
     switch (activeModule) {
       case 'new-songs':
-        params.set('lang', lang === 'All' ? 'Tamil' : lang);
+        params.set('lang', lang);
         params.set('country', country);
+        params.set('page', String(page + 1));
+        params.set('pages', '2');
         return `/api/new-songs?${params.toString()}`;
+      case 'old-songs':
+        params.set('lang', lang === 'All' ? 'Hindi' : lang);
+        params.set('page', String(page + 1));
+        params.set('pages', '3');
+        return `/api/old-songs?${params.toString()}`;
       case 'charts':
         params.set('lang', lang);
         params.set('country', country);
         params.set('category', chartCategory);
         return `/api/charts?${params.toString()}`;
       case 'moods-genres':
-        if (seokey.trim()) params.set('seokey', seokey.trim());
+        if (seokey.trim()) {
+          params.set('seokey', seokey.trim());
+          params.set('limit', '500');
+        }
         return `/api/moods-genres${params.toString() ? `?${params.toString()}` : ''}`;
       case 'albums':
         if (seokey.trim()) {
@@ -110,6 +154,8 @@ export default function App() {
         } else {
           params.set('lang', lang);
           params.set('country', country);
+          params.set('page', String(page));
+          params.set('pages', '3');
         }
         return `/api/albums?${params.toString()}`;
       case 'artists':
@@ -118,7 +164,8 @@ export default function App() {
         } else {
           params.set('lang', lang);
           params.set('country', country);
-          params.set('page', '0');
+          params.set('page', String(page));
+          params.set('pages', '3');
         }
         return `/api/artists?${params.toString()}`;
       case 'playlists':
@@ -127,8 +174,18 @@ export default function App() {
         } else {
           params.set('lang', lang);
           params.set('category', playlistCategory);
+          params.set('page', String(page));
+          params.set('pages', '3');
         }
         return `/api/playlists?${params.toString()}`;
+      case 'music-labels':
+        if (seokey.trim()) {
+          params.set('seokey', seokey.trim());
+        } else {
+          params.set('page', String(page));
+          params.set('limit', '200');
+        }
+        return `/api/music-labels?${params.toString()}`;
       case 'radio':
         if (seokey.trim()) {
           params.set('seokey', seokey.trim());
@@ -144,7 +201,8 @@ export default function App() {
         return `/api/song?${params.toString()}`;
       case 'search':
         params.set('q', searchQuery.trim() || 'anirudh');
-        params.set('page', '0');
+        params.set('page', String(page));
+        params.set('pages', '2');
         return `/api/search?${params.toString()}`;
     }
   }, [
@@ -154,6 +212,7 @@ export default function App() {
     chartCategory,
     playlistCategory,
     radioCategory,
+    page,
     seokey,
     searchQuery,
   ]);
@@ -189,13 +248,66 @@ export default function App() {
     }
   }, [computedUrl, topView, executeRequest]);
 
+  const handlePlayTrack = useCallback(
+    async (track: PlayableTrack, queue: PlayableTrack[] = []) => {
+      if (queue.length > 0) setPlayerQueue(queue);
+      setStreamError(null);
+      setActiveTrack(track);
+
+      // If track already includes decrypted HLS URLs, play immediately
+      if (track.streamUrl || track.streamUrls?.high || track.streamUrls?.medium) {
+        return;
+      }
+
+      if (!track.seokey) {
+        setStreamError('Track seokey unavailable for streaming');
+        return;
+      }
+
+      setLoadingStream(true);
+      try {
+        const res = await fetch(
+          `/api/stream?seokey=${encodeURIComponent(track.seokey)}&quality=${audioQuality}`
+        );
+        const json = await res.json();
+        if (!res.ok || !json.ok || !json.streamUrl) {
+          throw new Error(json.error || 'Full stream not available for this track');
+        }
+        const enriched: PlayableTrack = {
+          ...track,
+          ...json.track,
+          streamUrl: json.streamUrl,
+          streamUrls: json.streamUrls,
+        };
+        setActiveTrack(enriched);
+        setPlayerQueue((prev) =>
+          prev.map((item) => (item.seokey === enriched.seokey ? enriched : item))
+        );
+      } catch (err: any) {
+        setStreamError(err?.message || 'Unable to load HLS stream');
+      } finally {
+        setLoadingStream(false);
+      }
+    },
+    [audioQuality]
+  );
+
   const handleSelectModule = (id: ModuleId) => {
     setActiveModule(id);
     setSeokey('');
+    setPage(0);
   };
 
   const handleDrillDown = (
-    targetModule: 'albums' | 'playlists' | 'artists' | 'moods-genres' | 'radio' | 'podcasts' | 'song',
+    targetModule:
+      | 'albums'
+      | 'playlists'
+      | 'artists'
+      | 'moods-genres'
+      | 'music-labels'
+      | 'radio'
+      | 'podcasts'
+      | 'song',
     targetSeokey: string
   ) => {
     setTopView('explorer');
@@ -234,7 +346,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className={`min-h-screen flex flex-col bg-slate-50 text-slate-900 ${activeTrack ? 'pb-20' : ''}`}>
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
         <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
@@ -313,6 +425,7 @@ export default function App() {
         {topView === 'charts' && (
           <ChartsMatrixView
             onInspectDetail={(target, key) => handleDrillDown(target, key)}
+            onPlayTrack={handlePlayTrack}
           />
         )}
 
@@ -358,21 +471,26 @@ export default function App() {
 
               <div className="px-4 py-3 border-t border-slate-200 bg-slate-50">
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
-                  Quick Language
+                  Languages (All 16)
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {['Tamil', 'Malayalam', 'English', 'Hindi', 'Telugu', 'Kannada'].map((l) => (
+                  {LANGUAGES.filter((l) => l !== 'All').map((l) => (
                     <button
                       key={l}
                       type="button"
                       onClick={() => {
                         setLang(l);
-                        if (activeModule !== 'new-songs' && activeModule !== 'charts' && activeModule !== 'playlists' && activeModule !== 'albums' && activeModule !== 'artists') {
+                        setPage(0);
+                        if (
+                          !['new-songs', 'old-songs', 'charts', 'playlists', 'albums', 'artists'].includes(
+                            activeModule
+                          )
+                        ) {
                           setActiveModule('new-songs');
                         }
                         setSeokey('');
                       }}
-                      className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-left transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-left transition-colors cursor-pointer truncate ${
                         lang === l
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
@@ -395,7 +513,7 @@ export default function App() {
                       {SIDEBAR_MODULES.find((m) => m.id === activeModule)?.label || 'Song Info'}
                     </h1>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Live endpoint backed by the Cloudflare Workers &amp; Pages core engine
+                      Live endpoint with full-song HLS stream decryption backed by Cloudflare Workers &amp; Pages core
                     </p>
                   </div>
 
@@ -427,15 +545,18 @@ export default function App() {
 
                 {/* Parameter Controls */}
                 <div className="flex flex-wrap items-center gap-3">
-                  {['new-songs', 'charts', 'albums', 'artists', 'playlists'].includes(activeModule) && !seokey && (
+                  {['new-songs', 'old-songs', 'charts', 'albums', 'artists', 'playlists'].includes(activeModule) && !seokey && (
                     <label className="flex items-center gap-2 text-xs text-slate-600">
                       <span>Language</span>
                       <select
                         value={lang}
-                        onChange={(e) => setLang(e.target.value)}
+                        onChange={(e) => {
+                          setLang(e.target.value);
+                          setPage(0);
+                        }}
                         className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
                       >
-                        {LANGUAGES.filter((l) => activeModule !== 'new-songs' || l !== 'All').map((l) => (
+                        {LANGUAGES.filter((l) => activeModule !== 'old-songs' || l !== 'All').map((l) => (
                           <option key={l} value={l}>
                             {l}
                           </option>
@@ -518,6 +639,30 @@ export default function App() {
                     </label>
                   )}
 
+                  {['new-songs', 'old-songs', 'albums', 'artists', 'playlists', 'music-labels', 'search'].includes(activeModule) && !seokey && (
+                    <div className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                      <span>Batch</span>
+                      <button
+                        type="button"
+                        disabled={page <= 0}
+                        onClick={() => setPage((p) => Math.max(0, p - 1))}
+                        className="px-2 py-1 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                      >
+                        Prev
+                      </button>
+                      <span className="font-mono text-xs text-slate-800 px-1.5 tabular-nums">
+                        #{page + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPage((p) => p + 1)}
+                        className="px-2 py-1 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+
                   {activeModule === 'search' ? (
                     <form
                       onSubmit={(e) => {
@@ -529,13 +674,16 @@ export default function App() {
                       <input
                         type="text"
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={(e) => {
+                          setSearchQuery(e.target.value);
+                          setPage(0);
+                        }}
                         placeholder="Search songs, albums, artists, playlists..."
                         className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
                       />
                     </form>
                   ) : (
-                    ['moods-genres', 'albums', 'artists', 'playlists', 'radio', 'podcasts', 'song'].includes(activeModule) && (
+                    ['moods-genres', 'albums', 'artists', 'playlists', 'music-labels', 'radio', 'podcasts', 'song'].includes(activeModule) && (
                       <div className="flex items-center gap-2 flex-1 min-w-[220px]">
                         <input
                           type="text"
@@ -643,7 +791,9 @@ export default function App() {
                   <VisualDataRenderer
                     module={activeModule}
                     data={data}
+                    activeTrackSeokey={activeTrack?.seokey}
                     onDrillDown={handleDrillDown}
+                    onPlayTrack={handlePlayTrack}
                   />
                 )}
               </div>
@@ -651,6 +801,20 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <AudioPlayerBar
+        track={activeTrack}
+        queue={playerQueue}
+        loadingStream={loadingStream}
+        streamError={streamError}
+        quality={audioQuality}
+        onQualityChange={setAudioQuality}
+        onSelectTrack={(nextTrack) => handlePlayTrack(nextTrack, playerQueue)}
+        onClose={() => {
+          setActiveTrack(null);
+          setStreamError(null);
+        }}
+      />
     </div>
   );
 }
@@ -658,15 +822,30 @@ export default function App() {
 interface VisualDataRendererProps {
   module: ModuleId;
   data: any;
+  activeTrackSeokey?: string;
   onDrillDown: (
-    target: 'albums' | 'playlists' | 'artists' | 'moods-genres' | 'radio' | 'podcasts' | 'song',
+    target:
+      | 'albums'
+      | 'playlists'
+      | 'artists'
+      | 'moods-genres'
+      | 'music-labels'
+      | 'radio'
+      | 'podcasts'
+      | 'song',
     seokey: string
   ) => void;
+  onPlayTrack: (track: PlayableTrack, queue: PlayableTrack[]) => void;
 }
 
-function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererProps) {
-  // Collect track arrays if present
-  const tracks =
+function VisualDataRenderer({
+  module,
+  data,
+  activeTrackSeokey,
+  onDrillDown,
+  onPlayTrack,
+}: VisualDataRendererProps) {
+  const tracks: PlayableTrack[] | null =
     data.songs ||
     data.tracks ||
     data.topTracks ||
@@ -675,9 +854,15 @@ function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererPro
     data.results?.tracks ||
     null;
 
-  // Detail headers for album / playlist / artist / radio / podcast / song
   const detailHeader =
-    data.album || data.playlist || data.artist || data.station || data.podcast || data.track || null;
+    data.album ||
+    data.playlist ||
+    data.artist ||
+    data.label ||
+    data.station ||
+    data.podcast ||
+    data.track ||
+    null;
 
   return (
     <div className="divide-y divide-slate-200">
@@ -716,17 +901,29 @@ function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererPro
             </div>
           </div>
 
-          {detailHeader.gaanaUrl && (
-            <a
-              href={detailHeader.gaanaUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              Open on Gaana
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {detailHeader.seokey && data.track && (
+              <button
+                type="button"
+                onClick={() => onPlayTrack(data.track, [data.track])}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                Play Full Song
+              </button>
+            )}
+            {detailHeader.gaanaUrl && (
+              <a
+                href={detailHeader.gaanaUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 whitespace-nowrap"
+              >
+                Open on Gaana
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
         </div>
       )}
 
@@ -749,8 +946,18 @@ function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererPro
       {/* Tracks Table */}
       {Array.isArray(tracks) && tracks.length > 0 && (
         <div>
-          <div className="px-5 py-3 bg-slate-50/40 border-b border-slate-100 text-xs font-semibold text-slate-600">
-            Tracks ({tracks.length})
+          <div className="px-5 py-3 bg-slate-50/40 border-b border-slate-100 flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-600">
+              Tracks ({tracks.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => onPlayTrack(tracks[0], tracks)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md transition-colors cursor-pointer"
+            >
+              <Play className="w-3 h-3" />
+              Play All
+            </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -760,66 +967,84 @@ function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererPro
                   <th className="py-2.5 px-3">Track</th>
                   <th className="py-2.5 px-3">Album</th>
                   <th className="py-2.5 px-3 text-right">Duration</th>
-                  <th className="py-2.5 px-5 text-right">Inspect</th>
+                  <th className="py-2.5 px-5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {tracks.slice(0, 50).map((t: any, idx: number) => (
-                  <tr key={`${t.id}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-2.5 px-5 font-mono text-xs text-slate-500 tabular-nums">
-                      {t.rank ?? idx + 1}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <ArtworkThumb src={t.artwork} alt={t.title} />
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-900 truncate max-w-xs">
-                            {t.title}
-                          </div>
-                          <div className="text-xs text-slate-500 truncate max-w-xs">
-                            {t.artists}
+                {tracks.map((t: any, idx: number) => {
+                  const isCurrent = activeTrackSeokey && activeTrackSeokey === t.seokey;
+                  return (
+                    <tr
+                      key={`${t.id}-${idx}`}
+                      className={`transition-colors ${
+                        isCurrent ? 'bg-rose-50/60' : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <td className="py-2.5 px-5 font-mono text-xs text-slate-500 tabular-nums">
+                        {t.rank ?? idx + 1}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ArtworkThumb src={t.artwork} alt={t.title} />
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-900 truncate max-w-xs">
+                              {t.title}
+                            </div>
+                            <div className="text-xs text-slate-500 truncate max-w-xs">
+                              {t.artists}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-xs text-slate-600 max-w-[200px] truncate">
-                      {t.albumSeokey ? (
-                        <button
-                          type="button"
-                          onClick={() => onDrillDown('albums', t.albumSeokey)}
-                          className="hover:text-rose-700 hover:underline text-left truncate cursor-pointer"
-                        >
-                          {t.album || t.albumSeokey}
-                        </button>
-                      ) : (
-                        t.album || '—'
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-xs text-slate-600 tabular-nums">
-                      {t.duration || (t.streams ? `${Number(t.streams).toLocaleString()} plays` : '—')}
-                    </td>
-                    <td className="py-2.5 px-5 text-right whitespace-nowrap">
-                      {t.seokey ? (
-                        <button
-                          type="button"
-                          onClick={() => onDrillDown('song', t.seokey)}
-                          className="text-xs font-medium text-rose-700 hover:underline cursor-pointer"
-                        >
-                          Song Info
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs text-slate-600 max-w-[200px] truncate">
+                        {t.albumSeokey ? (
+                          <button
+                            type="button"
+                            onClick={() => onDrillDown('albums', t.albumSeokey)}
+                            className="hover:text-rose-700 hover:underline text-left truncate cursor-pointer"
+                          >
+                            {t.album || t.albumSeokey}
+                          </button>
+                        ) : (
+                          t.album || '—'
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-xs text-slate-600 tabular-nums">
+                        {t.duration || (t.streams ? `${Number(t.streams).toLocaleString()} plays` : '—')}
+                      </td>
+                      <td className="py-2.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          {t.seokey && (
+                            <button
+                              type="button"
+                              onClick={() => onPlayTrack(t, tracks)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md transition-colors cursor-pointer"
+                            >
+                              <Play className="w-3 h-3" />
+                              {isCurrent ? 'Playing' : 'Play'}
+                            </button>
+                          )}
+                          {t.seokey && (
+                            <button
+                              type="button"
+                              onClick={() => onDrillDown('song', t.seokey)}
+                              className="text-xs font-medium text-slate-600 hover:text-rose-700 hover:underline cursor-pointer"
+                            >
+                              Info
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {/* Collection Grids: Albums, Playlists, Artists, Moods, Radio, Podcasts */}
+      {/* Collection Grids */}
       <CollectionSection
         title="Albums"
         items={data.albums || data.newAlbums || data.data?.albums || data.results?.albums}
@@ -829,6 +1054,11 @@ function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererPro
         title="Playlists"
         items={data.playlists || data.data?.playlists || data.results?.playlists}
         onSelect={(item) => item.seokey && onDrillDown('playlists', item.seokey)}
+      />
+      <CollectionSection
+        title="Music Labels"
+        items={data.labels}
+        onSelect={(item) => item.seokey && onDrillDown('music-labels', item.seokey)}
       />
       <CollectionSection
         title="Charted Artists"
@@ -841,8 +1071,18 @@ function VisualDataRenderer({ module, data, onDrillDown }: VisualDataRendererPro
         onSelect={(item) => item.seokey && onDrillDown('artists', item.seokey)}
       />
       <CollectionSection
-        title="Moods & Genres"
+        title="Similar Artists"
+        items={data.similarArtists}
+        onSelect={(item) => item.seokey && onDrillDown('artists', item.seokey)}
+      />
+      <CollectionSection
+        title="Featured Moods"
         items={data.moodsAndGenres}
+        onSelect={(item) => item.seokey && onDrillDown('moods-genres', item.seokey)}
+      />
+      <CollectionSection
+        title="All Genres"
+        items={data.genres}
         onSelect={(item) => item.seokey && onDrillDown('moods-genres', item.seokey)}
       />
       {Array.isArray(data.curatedSections) &&
@@ -889,7 +1129,7 @@ function CollectionSection({
         {title} ({items.length})
       </h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-        {items.slice(0, 18).map((item, idx) => (
+        {items.map((item, idx) => (
           <button
             key={`${item.id}-${idx}`}
             type="button"
