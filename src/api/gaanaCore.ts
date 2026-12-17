@@ -37,29 +37,35 @@ export const SUPPORTED_COUNTRIES = [
 ] as const;
 
 const LANGUAGE_PLAYLIST_SEOKEYS: Record<string, string[]> = {
-  Tamil: ['gaana-dj-tamil-top-50-2', 'gaana-dj-tamil-top-50-2026', 'gaana-dj-ultimate-party-anthems-tamil'],
-  Malayalam: ['gaana-dj-malayalam-top-50-2026', 'gaana-dj-malayalam-indie-top-20', 'gaana-dj-malayalam-romance-top-50-2026'],
-  English: ['gaana-dj-english-top-50', 'gaana-dj-smashin-100', 'gaana-dj-international-top-50'],
+  Tamil: [
+    'gaana-dj-tamil-dance-hits',
+    'gaana-dj-tamil-top-50-2',
+    'gaana-dj-tamil-romance-top-50-2026',
+    'gaana-dj-tamil-top-50-2026',
+  ],
+  Malayalam: ['gaana-dj-malayalam-top-20', 'gaana-dj-malayalam-indie-top-20', 'gaana-dj-sushin-shyam-top-50'],
+  English: ['english-top-50-pkl4vbrqkg'],
   Hindi: ['gaana-dj-new-releases-hot-50-hindi', 'gaana-dj-hindi-top-50-1', 'gaana-dj-latest-new-releases'],
   Telugu: ['gaana-dj-telugu-top-50-1', 'gaana-dj-telugu-romance-top-50'],
-  Kannada: ['gaana-dj-kannada-romance-top-50', 'gaana-dj-sanjith-hegde-top-30'],
+  Kannada: ['gaana-dj-kannada-romance-top-50', 'gaana-dj-kannada-top-50-1', 'gaana-dj-kannada-indie-top-20'],
   Punjabi: ['gaana-dj-new-release-hot-20-punjabi', 'gaana-dj-punjabi-latest-hits'],
   Bengali: ['gaana-dj-bengali-top-50'],
   Bhojpuri: ['gaana-dj-bhojpuri-top-50'],
   Marathi: ['gaana-dj-marathi-top-50'],
-  Gujarati: ['gaana-dj-gujarati-top-50'],
+  Gujarati: ['gaana-dj-gujarati-top-50-1'],
   Haryanvi: ['gaana-dj-haryanvi-top-50'],
-  Urdu: ['gaana-dj-ghazal-top-50'],
-  Assamese: ['gaana-dj-assamese-top-50'],
+  Urdu: [],
+  Assamese: [],
   Rajasthani: ['gaana-dj-rajasthani-top-50'],
   Odia: ['gaana-dj-odia-top-50'],
-  All: ['gaana-dj-hindi-top-50-1', 'gaana-dj-tamil-top-50-2', 'gaana-dj-english-top-50'],
+  All: ['gaana-dj-new-releases-hot-50-hindi', 'gaana-dj-tamil-top-50-2', 'gaana-dj-new-release-hot-20-punjabi'],
 };
 
 const ALLOWED_UPSTREAM_HOSTS = new Set([
   'gaana.com',
   'apiv2.gaana.com',
   'charts.gaana.com',
+  'rec.gaana.com',
 ]);
 
 const GAANA_STREAM_KEY_B64 = 'Z3kxdCNiQGpsKGIkd3RtZQ==';
@@ -70,6 +76,13 @@ const GAANA_HEADERS: Record<string, string> = {
   Accept: 'application/json, text/plain, */*',
   'Accept-Language': 'en-US,en;q=0.9',
   Referer: 'https://gaana.com/',
+};
+
+const GAANA_APIV2_DEVICE_HEADERS: Record<string, string> = {
+  deviceId: 'gaana-web-edge-client',
+  deviceType: 'GaanaWebsiteApp',
+  appVersion: 'V6',
+  gaanaAppVersion: 'gaanaAndroid-8.60.2',
 };
 
 export interface DecryptedStreams {
@@ -88,6 +101,7 @@ export interface GaanaTrack {
   durationSec?: number;
   duration?: string;
   language?: string;
+  releaseDate?: string;
   artwork: string;
   rank?: number;
   rankDelta?: number;
@@ -103,6 +117,7 @@ export interface GaanaCollection {
   title: string;
   subtitle?: string;
   language?: string;
+  releaseDate?: string;
   artwork: string;
   type: 'album' | 'playlist' | 'artist' | 'radio' | 'podcast' | 'mood' | 'genre' | 'label';
   rank?: number;
@@ -141,6 +156,15 @@ export function formatDuration(secondsInput: string | number | undefined): strin
   const mins = Math.floor(total / 60);
   const secs = Math.floor(total % 60);
   return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function normalizeReleaseDate(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined;
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.startsWith('0000-00-00')) return undefined;
+  const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  return undefined;
 }
 
 function fixArtworkUrl(url: string | undefined | null): string {
@@ -221,8 +245,11 @@ async function safeFetch(
   const timer = setTimeout(() => controller.abort(), 12000);
 
   const method = (init.method || 'GET').toUpperCase();
+  const needsDeviceHeaders =
+    parsed.hostname === 'apiv2.gaana.com' || parsed.hostname === 'rec.gaana.com';
   const headers: Record<string, string> = {
     ...GAANA_HEADERS,
+    ...(needsDeviceHeaders ? GAANA_APIV2_DEVICE_HEADERS : {}),
     ...(method === 'POST'
       ? {
           Origin: 'https://gaana.com',
@@ -244,10 +271,35 @@ async function safeFetch(
   }
 }
 
+const UPSTREAM_CACHE = new Map<string, { expiresAt: number; value: any }>();
+const UPSTREAM_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function readUpstreamCache<T>(key: string): T | undefined {
+  const hit = UPSTREAM_CACHE.get(key);
+  if (!hit) return undefined;
+  if (Date.now() > hit.expiresAt) {
+    UPSTREAM_CACHE.delete(key);
+    return undefined;
+  }
+  return hit.value as T;
+}
+
+function writeUpstreamCache(key: string, value: any): void {
+  if (UPSTREAM_CACHE.size >= 250) {
+    const oldestKey = UPSTREAM_CACHE.keys().next().value;
+    if (oldestKey) UPSTREAM_CACHE.delete(oldestKey);
+  }
+  UPSTREAM_CACHE.set(key, { expiresAt: Date.now() + UPSTREAM_CACHE_TTL_MS, value });
+}
+
 async function fetchJson<T = any>(
   targetUrl: string,
   method: 'GET' | 'POST' = 'GET'
 ): Promise<T> {
+  const cacheKey = `json:${method}:${targetUrl}`;
+  const cached = readUpstreamCache<T>(cacheKey);
+  if (cached !== undefined) return cached;
+
   const res = await safeFetch(targetUrl, { method });
   if (!res.ok) {
     throw new Error(`Gaana upstream error ${res.status} for ${targetUrl}`);
@@ -257,7 +309,9 @@ async function fetchJson<T = any>(
     return {} as T;
   }
   try {
-    return JSON.parse(text) as T;
+    const parsed = JSON.parse(text) as T;
+    writeUpstreamCache(cacheKey, parsed);
+    return parsed;
   } catch {
     return {} as T;
   }
@@ -265,6 +319,10 @@ async function fetchJson<T = any>(
 
 async function fetchSsrState(pagePath: string): Promise<any> {
   const cleanPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
+  const cacheKey = `ssr:${cleanPath}`;
+  const cached = readUpstreamCache<any>(cacheKey);
+  if (cached !== undefined) return cached;
+
   const res = await safeFetch(`https://gaana.com${cleanPath}`, {
     method: 'GET',
     headers: {
@@ -282,7 +340,9 @@ async function fetchSsrState(pagePath: string): Promise<any> {
     const body = match[1].trim();
     if (body.startsWith('{"global":')) {
       try {
-        return JSON.parse(body);
+        const parsed = JSON.parse(body);
+        writeUpstreamCache(cacheKey, parsed);
+        return parsed;
       } catch {
         return null;
       }
@@ -307,6 +367,7 @@ function mapRawTrack(t: any, idx?: number): GaanaTrack {
     durationSec,
     duration: durationSec ? formatDuration(durationSec) : undefined,
     language: t.language || undefined,
+    releaseDate: normalizeReleaseDate(t.release_date || t.releaseDate),
     artwork: fixArtworkUrl(t.artwork_large || t.atw || t.artwork),
     rank: t.rank !== undefined ? Number(t.rank) : undefined,
     rankDelta: t.rDelta !== undefined ? Number(t.rDelta) : undefined,
@@ -372,6 +433,9 @@ function mapRawCollection(
       (item.pop_all ? `${Math.round(Number(item.pop_all) / 1e6).toLocaleString()}M plays` : undefined) ||
       undefined,
     language: item.language || undefined,
+    releaseDate: normalizeReleaseDate(
+      item.release_date || item.releaseDate || getEntityInfoValue(item, 'release_date')
+    ),
     artwork: fixArtworkUrl(
       item.atw || item.artwork_175x175 || item.custom_artworks?.['175x175'] || item.artwork || item.artwork_large
     ),
@@ -464,6 +528,52 @@ export async function getCharts(options: {
   };
 }
 
+function matchesLanguage(itemLang: string | undefined | null, targetLang: string): boolean {
+  if (!targetLang || targetLang === 'All') return true;
+  if (!itemLang) return false;
+  const target = targetLang.toLowerCase();
+  return itemLang
+    .toLowerCase()
+    .split(',')
+    .some((part) => part.trim() === target);
+}
+
+function getEntityInfoValue(item: any, key: string): any {
+  if (!Array.isArray(item?.entity_info)) return undefined;
+  return item.entity_info.find((e: any) => e?.key === key)?.value;
+}
+
+function mapNewReleaseEntityToTrack(item: any, idx?: number): GaanaTrack {
+  const seokey = item.seokey || item.seo || '';
+  const artistList = getEntityInfoValue(item, 'artist') || getEntityInfoValue(item, 'primaryartist');
+  const artists = Array.isArray(artistList)
+    ? artistList.map((a: any) => a?.name).filter(Boolean).join(', ')
+    : item.subText || 'Unknown Artist';
+  const albumEntry = Array.isArray(getEntityInfoValue(item, 'album'))
+    ? getEntityInfoValue(item, 'album')[0]
+    : undefined;
+  const durationSec = Number(getEntityInfoValue(item, 'duration') || item.duration || 0) || undefined;
+  const largeArt = getEntityInfoValue(item, 'artwork_large');
+  const releaseDate = normalizeReleaseDate(
+    getEntityInfoValue(item, 'release_date') || item.release_date || item.releaseDate
+  );
+
+  return {
+    id: String(item.entity_id || item.track_id || item.id || idx || ''),
+    seokey,
+    title: item.name || item.title || item.track_title || 'Untitled Track',
+    artists,
+    album: albumEntry?.name || item.album_title || undefined,
+    albumSeokey: albumEntry?.album_seokey || albumEntry?.seokey || undefined,
+    durationSec,
+    duration: durationSec ? formatDuration(durationSec) : undefined,
+    language: item.language || undefined,
+    releaseDate,
+    artwork: fixArtworkUrl(largeArt || item.artwork_medium || item.atw || item.artwork),
+    gaanaUrl: seokey ? `https://gaana.com/song/${seokey}` : 'https://gaana.com/newrelease/',
+  };
+}
+
 /**
  * 2. New Releases & New Songs (https://gaana.com/newrelease/)
  */
@@ -472,44 +582,65 @@ export async function getNewSongs(options: {
   country?: string;
   page?: number;
   pages?: number;
+  limit?: number;
+  sort?: string;
 } = {}) {
   const lang = normalizeLanguage(options.lang || 'Tamil');
   const country = normalizeCountry(options.country || 'in');
   const langSlug = lang === 'All' ? '' : lang.toLowerCase();
-  const startPage = Math.max(1, Number(options.page || 1) || 1);
-  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 2) || 2, 10));
+  const startPage = Math.max(0, Number(options.page || 0) || 0);
+  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 1) || 1, 15));
+  const limitNum = Math.max(1, Number(options.limit || 500) || 500);
+  const sortMode = (options.sort || 'latest').toLowerCase() === 'feed' ? 'feed' : 'latest';
 
-  const candidateSeokeys = LANGUAGE_PLAYLIST_SEOKEYS[lang] || LANGUAGE_PLAYLIST_SEOKEYS.Tamil;
+  const candidateSeokeys = LANGUAGE_PLAYLIST_SEOKEYS[lang] || [];
   const pageIndices = Array.from({ length: pagesToFetch }, (_, i) => startPage + i);
+  const homeNewReleaseOffset = startPage * 40;
+  const homeNewReleaseLimit = startPage === 0 ? limitNum : pagesToFetch * 40;
 
-  const [chartsRes, topChartsPlRes, ...newReleaseSsrs] = await Promise.allSettled([
-    getCharts({ lang, country, category: 'all' }),
+  const [chartsRes, topChartsPlRes, homeNewReleaseRes, ...pagedResults] = await Promise.allSettled([
+    startPage === 0 ? getCharts({ lang, country, category: 'all' }) : Promise.resolve(null),
+    startPage === 0
+      ? fetchJson<any>(
+          `https://apiv2.gaana.com/home/playlist/top-charts?limit=0,500${lang !== 'All' ? `&userlanguage=${encodeURIComponent(lang)}` : ''}`
+        )
+      : Promise.resolve(null),
     fetchJson<any>(
-      `https://apiv2.gaana.com/home/playlist/top-charts?limit=0,500${lang !== 'All' ? `&userlanguage=${encodeURIComponent(lang)}` : ''}`
+      `https://apiv2.gaana.com/home/album/new-release?limit=${homeNewReleaseOffset},${homeNewReleaseLimit}${lang !== 'All' ? `&userlanguage=${encodeURIComponent(lang)}` : ''}&isChrome=1`
     ),
-    ...pageIndices.map((p) =>
-      fetchSsrState(langSlug ? `/newrelease/${langSlug}${p > 1 ? `?page=${p}` : ''}` : `/newrelease/${p > 1 ? `?page=${p}` : ''}`)
-    ),
+    ...pageIndices.flatMap((p) => [
+      fetchJson<any>(
+        `https://gaana.com/apiv2?type=miscNewRelease&page=${p}${lang !== 'All' ? `&language=${encodeURIComponent(lang)}` : ''}`,
+        'POST'
+      ).then((d) => ({ kind: 'miscNewRelease' as const, data: d })),
+      fetchJson<any>(
+        `https://gaana.com/apiv2?type=albumList&page=${p}${lang !== 'All' ? `&language=${encodeURIComponent(lang)}` : ''}`,
+        'POST'
+      ).then((d) => ({ kind: 'albumList' as const, data: d })),
+    ]),
   ]);
 
   const discoveredSeokeys: string[] = [...candidateSeokeys];
   if (topChartsPlRes.status === 'fulfilled' && Array.isArray(topChartsPlRes.value?.entities)) {
     for (const ent of topChartsPlRes.value.entities) {
-      if (ent.seokey && !discoveredSeokeys.includes(ent.seokey)) {
+      if (ent.seokey && matchesLanguage(ent.language, lang) && !discoveredSeokeys.includes(ent.seokey)) {
         discoveredSeokeys.push(ent.seokey);
       }
     }
   }
 
-  // Fetch up to 4 top playlists for the language in parallel to gather full song catalog
-  const playlistResults = await Promise.allSettled(
-    discoveredSeokeys.slice(0, 4).map((seokey) =>
-      fetchJson<any>(
-        `https://gaana.com/apiv2?type=playlistDetail&seokey=${encodeURIComponent(seokey)}`,
-        'POST'
-      ).then((pl) => ({ seokey, pl }))
-    )
-  );
+  // Fetch up to 3 strictly language-matched playlists in parallel (only on page 0)
+  const playlistResults =
+    startPage === 0
+      ? await Promise.allSettled(
+          discoveredSeokeys.slice(0, 3).map((seokey) =>
+            fetchJson<any>(
+              `https://gaana.com/apiv2?type=playlistDetail&seokey=${encodeURIComponent(seokey)}`,
+              'POST'
+            ).then((pl) => ({ seokey, pl }))
+          )
+        )
+      : [];
 
   const playlistTracks: GaanaTrack[] = [];
   let playlistSource: { title: string; seokey: string } | null = null;
@@ -528,46 +659,199 @@ export async function getNewSongs(options: {
   }
 
   const chartSongs: GaanaTrack[] =
-    chartsRes.status === 'fulfilled' ? chartsRes.value.data.songs || [] : [];
+    chartsRes.status === 'fulfilled' && chartsRes.value ? chartsRes.value.data.songs || [] : [];
   const chartAlbums: GaanaCollection[] =
-    chartsRes.status === 'fulfilled' ? chartsRes.value.data.albums || [] : [];
+    chartsRes.status === 'fulfilled' && chartsRes.value ? chartsRes.value.data.albums || [] : [];
 
-  const ssrReleases: GaanaCollection[] = [];
-  for (const res of newReleaseSsrs) {
-    if (res.status === 'fulfilled' && Array.isArray(res.value?.global?.miscNewRelease?.entities)) {
-      for (const e of res.value.global.miscNewRelease.entities) {
-        ssrReleases.push(mapRawCollection(e, 'album'));
+  const miscTracks: GaanaTrack[] = [];
+  const miscAlbums: GaanaCollection[] = [];
+  const listAlbums: GaanaCollection[] = [];
+  let miscRejected = false;
+
+  if (
+    homeNewReleaseRes.status === 'fulfilled' &&
+    Array.isArray(homeNewReleaseRes.value?.entities)
+  ) {
+    for (const e of homeNewReleaseRes.value.entities) {
+      if (e.entity_type === 'TR') {
+        miscTracks.push(mapNewReleaseEntityToTrack(e, miscTracks.length));
+      } else {
+        miscAlbums.push(mapRawCollection(e, 'album'));
       }
     }
   }
 
-  // Deduplicate songs by lowercase title
-  const seen = new Set<string>();
-  const combinedSongs: GaanaTrack[] = [];
-  for (const track of [...playlistTracks, ...chartSongs]) {
-    const key = track.title.toLowerCase().trim();
-    if (!seen.has(key)) {
-      seen.add(key);
-      combinedSongs.push(track);
+  for (const res of pagedResults) {
+    if (res.status !== 'fulfilled') {
+      miscRejected = true;
+      continue;
+    }
+    if (res.value.kind === 'miscNewRelease' && Array.isArray(res.value.data?.entities)) {
+      for (const e of res.value.data.entities) {
+        if (e.entity_type === 'TR') {
+          miscTracks.push(mapNewReleaseEntityToTrack(e, miscTracks.length));
+        } else {
+          miscAlbums.push(mapRawCollection(e, 'album'));
+        }
+      }
+    } else if (res.value.kind === 'albumList' && Array.isArray(res.value.data?.album)) {
+      for (const a of res.value.data.album) {
+        listAlbums.push(mapRawCollection(a, 'album'));
+      }
     }
   }
 
-  // Deduplicate albums
+  // Only fall back to SSR /newrelease/ if miscNewRelease had no error and returned empty on page 0
+  if (startPage === 0 && !miscRejected && miscTracks.length === 0 && miscAlbums.length === 0) {
+    const ssrFallback = await fetchSsrState(langSlug ? `/newrelease/${langSlug}` : '/newrelease/').catch(() => null);
+    if (Array.isArray(ssrFallback?.global?.miscNewRelease?.entities)) {
+      for (const e of ssrFallback.global.miscNewRelease.entities) {
+        if (e.entity_type === 'TR') {
+          miscTracks.push(mapNewReleaseEntityToTrack(e, miscTracks.length));
+        } else {
+          miscAlbums.push(mapRawCollection(e, 'album'));
+        }
+      }
+    }
+  }
+
+  // Sort listAlbums by newest releaseDate descending so recent albums surface first
+  const sortedListAlbums = [...listAlbums].sort((a, b) =>
+    (b.releaseDate || '').localeCompare(a.releaseDate || '')
+  );
+
+  // Deduplicate albums first so we can also hydrate tracks and release dates
   const seenAlb = new Set<string>();
   const newAlbums: GaanaCollection[] = [];
-  for (const alb of [...ssrReleases, ...chartAlbums]) {
+  for (const alb of [...miscAlbums, ...chartAlbums, ...sortedListAlbums]) {
     const k = (alb.seokey || alb.title).toLowerCase();
-    if (!seenAlb.has(k)) {
+    if (k && !seenAlb.has(k)) {
       seenAlb.add(k);
       newAlbums.push(alb);
     }
+  }
+
+  // Hydrate tracks & release dates from the freshest new-release albums + misc tracks
+  const albumTracks: GaanaTrack[] = [];
+  const playablePlaylistCount = playlistTracks.filter((t) => Boolean(t.streamUrl)).length;
+  const shouldHydrateAlbums =
+    startPage === 0 &&
+    !miscRejected &&
+    newAlbums.length > 0 &&
+    (playablePlaylistCount < 25 || (miscAlbums.length > 0 && miscTracks.length < 15) || miscAlbums.some((a) => !a.releaseDate));
+
+  const candidateAlbumSeokeys = shouldHydrateAlbums
+    ? newAlbums
+        .filter((a) => a.seokey && (!a.releaseDate || miscAlbums.some((m) => m.seokey === a.seokey)))
+        .map((a) => a.seokey)
+        .slice(0, 4)
+    : [];
+  const trackInfoCandidates =
+    startPage === 0 && !miscRejected
+      ? miscTracks.filter((t) => t.seokey && !t.releaseDate).slice(0, 5)
+      : [];
+
+  if (candidateAlbumSeokeys.length > 0 || trackInfoCandidates.length > 0) {
+    const [albDetails, songInfos] = await Promise.all([
+      Promise.allSettled(
+        candidateAlbumSeokeys.map((seo) =>
+          fetchJson<any>(
+            `https://gaana.com/apiv2?type=albumDetail&seokey=${encodeURIComponent(seo)}`,
+            'POST'
+          ).then((data) => ({ seo, data }))
+        )
+      ),
+      Promise.allSettled(
+        trackInfoCandidates.map((t) =>
+          fetchJson<any>(
+            `https://gaana.com/apiv2?type=songInfo&seokey=${encodeURIComponent(t.seokey)}`,
+            'POST'
+          ).then((data) => ({ seokey: t.seokey, data }))
+        )
+      ),
+    ]);
+
+    const albumReleaseDateMap = new Map<string, string>();
+    for (const res of albDetails) {
+      if (res.status === 'fulfilled') {
+        const albDate = normalizeReleaseDate(
+          res.value.data?.album?.release_date || res.value.data?.tracks?.[0]?.release_date
+        );
+        if (albDate) {
+          albumReleaseDateMap.set(res.value.seo, albDate);
+        }
+        if (Array.isArray(res.value.data?.tracks) && res.value.data.tracks.length > 0) {
+          const mapped = await mapTracksWithStreams(res.value.data.tracks);
+          albumTracks.push(...mapped);
+        }
+      }
+    }
+
+    const songInfoMap = new Map<string, { releaseDate?: string; album?: string; albumSeokey?: string }>();
+    for (const res of songInfos) {
+      if (res.status === 'fulfilled' && res.value.data) {
+        const d = res.value.data;
+        songInfoMap.set(res.value.seokey, {
+          releaseDate: normalizeReleaseDate(d.release_date),
+          album: d.album_title || undefined,
+          albumSeokey: d.albumseokey || undefined,
+        });
+      }
+    }
+
+    for (const alb of newAlbums) {
+      if (!alb.releaseDate && alb.seokey && albumReleaseDateMap.has(alb.seokey)) {
+        alb.releaseDate = albumReleaseDateMap.get(alb.seokey);
+      }
+    }
+    for (const tr of miscTracks) {
+      const info = songInfoMap.get(tr.seokey);
+      if (info) {
+        if (!tr.releaseDate && info.releaseDate) tr.releaseDate = info.releaseDate;
+        if (!tr.album && info.album) tr.album = info.album;
+        if (!tr.albumSeokey && info.albumSeokey) tr.albumSeokey = info.albumSeokey;
+      }
+      if (!tr.releaseDate && tr.albumSeokey && albumReleaseDateMap.has(tr.albumSeokey)) {
+        tr.releaseDate = albumReleaseDateMap.get(tr.albumSeokey);
+      }
+    }
+  }
+
+  // Deduplicate songs while preserving richer fields (streamUrl & releaseDate)
+  const songMap = new Map<string, GaanaTrack>();
+  for (const track of [...miscTracks, ...albumTracks, ...playlistTracks, ...chartSongs]) {
+    const key = (track.seokey || track.title).toLowerCase().trim();
+    if (!key) continue;
+    const existing = songMap.get(key);
+    if (!existing) {
+      songMap.set(key, track);
+    } else {
+      songMap.set(key, {
+        ...track,
+        ...existing,
+        releaseDate: existing.releaseDate || track.releaseDate,
+        streamUrl: existing.streamUrl || track.streamUrl,
+        streamUrls: existing.streamUrls || track.streamUrls,
+        rank: existing.rank ?? track.rank,
+        rankDelta: existing.rankDelta ?? track.rankDelta,
+      });
+    }
+  }
+
+  const combinedSongs = Array.from(songMap.values());
+  if (sortMode === 'latest') {
+    combinedSongs.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
+    newAlbums.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
   }
 
   return {
     source: langSlug ? `https://gaana.com/newrelease/${langSlug}` : 'https://gaana.com/newrelease/',
     language: lang,
     country,
+    sort: sortMode,
     page: startPage,
+    pagesFetched: pagesToFetch,
+    nextPage: startPage + pagesToFetch,
     playlistSource,
     count: combinedSongs.length,
     albumCount: newAlbums.length,
@@ -583,7 +867,7 @@ export async function getOldSongs(options: { lang?: string; page?: number; pages
   const lang = normalizeLanguage(options.lang || 'Hindi');
   const langSlug = lang === 'All' ? '' : lang.toLowerCase();
   const startPage = Math.max(1, Number(options.page || 1) || 1);
-  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 3) || 3, 10));
+  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 1) || 1, 10));
 
   const pageIndices = Array.from({ length: pagesToFetch }, (_, i) => startPage + i);
   const basePath = langSlug ? `/old-songs/${langSlug}` : '/old-songs/';
@@ -745,6 +1029,7 @@ export async function getAlbums(options: {
   country?: string;
   page?: number;
   pages?: number;
+  sort?: string;
   seokey?: string;
 } = {}) {
   const seokey = sanitizeSeokey(options.seokey);
@@ -775,14 +1060,24 @@ export async function getAlbums(options: {
     }
     const albumMeta = data?.album || {};
     const tracks = await mapTracksWithStreams(data?.tracks || []);
+    const albumId = String(albumMeta.album_id || '');
+    const albumLang = albumMeta.language || tracks[0]?.language || undefined;
+    const similarData = await getSimilarAlbums({
+      albumId,
+      seokey: albumMeta.seokey || seokey,
+      lang: albumLang,
+      seedTrackIds: tracks.map((t) => t.id).filter(Boolean).slice(0, 5),
+      includeSelfFallback: false,
+    }).catch(() => ({ albums: [] as GaanaCollection[] }));
+
     return {
       mode: 'detail',
       album: {
-        id: String(albumMeta.album_id || ''),
+        id: albumId,
         seokey: albumMeta.seokey || seokey,
         title: albumMeta.title || tracks[0]?.album || seokey,
-        language: albumMeta.language || tracks[0]?.language || undefined,
-        releaseDate: albumMeta.release_date || undefined,
+        language: albumLang,
+        releaseDate: normalizeReleaseDate(albumMeta.release_date || tracks[0]?.releaseDate),
         trackCount: tracks.length,
         artwork: fixArtworkUrl(
           albumMeta.artwork ||
@@ -793,6 +1088,7 @@ export async function getAlbums(options: {
         gaanaUrl: `https://gaana.com/album/${albumMeta.seokey || seokey}`,
       },
       tracks,
+      similarAlbums: similarData.albums || [],
     };
   }
 
@@ -800,12 +1096,12 @@ export async function getAlbums(options: {
   const country = normalizeCountry(options.country || 'in');
   const langSlug = lang === 'All' ? '' : lang.toLowerCase();
   const startPage = Math.max(0, Number(options.page || 0) || 0);
-  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 3) || 3, 15));
+  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 1) || 1, 15));
+  const sortMode = (options.sort || 'latest').toLowerCase() === 'feed' ? 'feed' : 'latest';
   const pageIndices = Array.from({ length: pagesToFetch }, (_, i) => startPage + i);
 
-  const [chartsRes, albumSsrRes, ...albumListPages] = await Promise.allSettled([
+  const [chartsRes, ...albumListPages] = await Promise.allSettled([
     startPage === 0 ? getCharts({ lang, country, category: 'albums' }) : Promise.resolve(null),
-    startPage === 0 ? fetchSsrState(langSlug ? `/album/${langSlug}` : '/album') : Promise.resolve(null),
     ...pageIndices.map((p) =>
       fetchJson<any>(
         `https://gaana.com/apiv2?type=albumList&page=${p}${lang !== 'All' ? `&language=${encodeURIComponent(lang)}` : ''}`,
@@ -814,17 +1110,20 @@ export async function getAlbums(options: {
     ),
   ]);
 
-  const ssrAlbums: GaanaCollection[] =
-    albumSsrRes.status === 'fulfilled' && Array.isArray(albumSsrRes.value?.album?.albumList?.album)
-      ? albumSsrRes.value.album.albumList.album.map((a: any) => mapRawCollection(a, 'album'))
-      : [];
-
   const pagedAlbums: GaanaCollection[] = [];
   for (const res of albumListPages) {
     if (res.status === 'fulfilled' && Array.isArray(res.value?.album)) {
       for (const a of res.value.album) {
         pagedAlbums.push(mapRawCollection(a, 'album'));
       }
+    }
+  }
+
+  let ssrAlbums: GaanaCollection[] = [];
+  if (startPage === 0 && pagedAlbums.length === 0) {
+    const albumSsr = await fetchSsrState(langSlug ? `/album/${langSlug}` : '/album').catch(() => null);
+    if (Array.isArray(albumSsr?.album?.albumList?.album)) {
+      ssrAlbums = albumSsr.album.albumList.album.map((a: any) => mapRawCollection(a, 'album'));
     }
   }
 
@@ -841,11 +1140,16 @@ export async function getAlbums(options: {
     }
   }
 
+  if (sortMode === 'latest') {
+    combined.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
+  }
+
   return {
     source: langSlug ? `https://gaana.com/album/${langSlug}` : 'https://gaana.com/album',
     mode: 'list',
     language: lang,
     country,
+    sort: sortMode,
     page: startPage,
     pagesFetched: pagesToFetch,
     nextPage: startPage + pagesToFetch,
@@ -987,12 +1291,11 @@ export async function getTopArtists(options: {
   const lang = normalizeLanguage(options.lang || 'All');
   const country = normalizeCountry(options.country || 'in');
   const startPage = Math.max(0, Number(options.page || 0) || 0);
-  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 3) || 3, 15));
+  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 1) || 1, 15));
   const pageIndices = Array.from({ length: pagesToFetch }, (_, i) => startPage + i);
 
-  const [chartsRes, artistSsrRes, ...artistListPages] = await Promise.allSettled([
+  const [chartsRes, ...artistListPages] = await Promise.allSettled([
     startPage === 0 ? getCharts({ lang, country, category: 'artists' }) : Promise.resolve(null),
-    startPage === 0 ? fetchSsrState('/artist') : Promise.resolve(null),
     ...pageIndices.map((p) =>
       fetchJson<any>(`https://gaana.com/apiv2?type=artistList&page=${p}`, 'POST')
     ),
@@ -1008,12 +1311,11 @@ export async function getTopArtists(options: {
     }
   }
 
-  if (
-    rawGlobal.length === 0 &&
-    artistSsrRes.status === 'fulfilled' &&
-    Array.isArray(artistSsrRes.value?.artist?.artistList?.artist)
-  ) {
-    rawGlobal.push(...artistSsrRes.value.artist.artistList.artist);
+  if (rawGlobal.length === 0 && startPage === 0) {
+    const artistSsr = await fetchSsrState('/artist').catch(() => null);
+    if (Array.isArray(artistSsr?.artist?.artistList?.artist)) {
+      rawGlobal.push(...artistSsr.artist.artistList.artist);
+    }
   }
 
   const seenArtists = new Set<string>();
@@ -1096,7 +1398,7 @@ export async function getPlaylists(options: {
   const lang = normalizeLanguage(options.lang || 'All');
   const category = (options.category || 'top-charts').toLowerCase();
   const startPage = Math.max(0, Number(options.page || 0) || 0);
-  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 3) || 3, 15));
+  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 1) || 1, 15));
   const pageIndices = Array.from({ length: pagesToFetch }, (_, i) => startPage + i);
 
   let url = `https://apiv2.gaana.com/home/playlist/top-charts?limit=0,500${
@@ -1107,9 +1409,8 @@ export async function getPlaylists(options: {
   if (category === 'retro') url = 'https://apiv2.gaana.com/home/smartfeed/274?view=all';
   if (category === 'indie') url = 'https://apiv2.gaana.com/home/smartfeed/578?view=all';
 
-  const [primaryRes, ssrRes, ...pagedPlRes] = await Promise.allSettled([
+  const [primaryRes, ...pagedPlRes] = await Promise.allSettled([
     startPage === 0 ? fetchJson<any>(url) : Promise.resolve(null),
-    startPage === 0 ? fetchSsrState('/playlist/') : Promise.resolve(null),
     ...pageIndices.map((p) =>
       fetchJson<any>(
         `https://gaana.com/apiv2?type=playlistList&page=${p}${lang !== 'All' ? `&language=${encodeURIComponent(lang)}` : ''}`,
@@ -1127,20 +1428,30 @@ export async function getPlaylists(options: {
       combinedRaw.push(...res.value.entities);
     }
   }
-  if (ssrRes.status === 'fulfilled' && Array.isArray(ssrRes.value?.playlist?.playlistList?.entities)) {
-    combinedRaw.push(...ssrRes.value.playlist.playlistList.entities);
+  if (combinedRaw.length === 0 && startPage === 0) {
+    const ssrRes = await fetchSsrState('/playlist/').catch(() => null);
+    if (Array.isArray(ssrRes?.playlist?.playlistList?.entities)) {
+      combinedRaw.push(...ssrRes.playlist.playlistList.entities);
+    }
   }
 
   const seenPl = new Set<string>();
-  const playlists: GaanaCollection[] = [];
+  const allPlaylists: GaanaCollection[] = [];
   for (const item of combinedRaw) {
     const mapped = mapRawCollection(item, 'playlist');
     const k = (mapped.seokey || mapped.title).toLowerCase();
     if (!seenPl.has(k)) {
       seenPl.add(k);
-      playlists.push(mapped);
+      allPlaylists.push(mapped);
     }
   }
+
+  // Prioritize language-matched playlists first when a specific language is selected
+  const langMatched =
+    lang !== 'All' ? allPlaylists.filter((p) => matchesLanguage(p.language, lang)) : allPlaylists;
+  const otherPlaylists =
+    lang !== 'All' ? allPlaylists.filter((p) => !matchesLanguage(p.language, lang)) : [];
+  const playlists = langMatched.length > 0 ? [...langMatched, ...otherPlaylists] : allPlaylists;
 
   return {
     source: 'https://gaana.com/playlist/',
@@ -1211,9 +1522,14 @@ export async function getMusicLabels(options: { seokey?: string; page?: number; 
 }
 
 /**
- * 8. Radio (Stations by category OR Live Station)
+ * 8. Radio (Stations by category/lang OR Live Station)
  */
-export async function getRadio(options: { category?: string; seokey?: string } = {}) {
+export async function getRadio(options: {
+  category?: string;
+  lang?: string;
+  limit?: number;
+  seokey?: string;
+} = {}) {
   const seokey = sanitizeSeokey(options.seokey);
   if (seokey) {
     const live = await fetchJson<any>(
@@ -1246,15 +1562,19 @@ export async function getRadio(options: { category?: string; seokey?: string } =
   const category = allowedCategories.has((options.category || '').toLowerCase())
     ? options.category!.toLowerCase()
     : 'popular';
+  const lang = normalizeLanguage(options.lang || 'All');
+  const limit = Math.max(1, Number(options.limit || 500) || 500);
 
   const data = await fetchJson<any>(
-    `https://apiv2.gaana.com/home/gaana-radio/${category}?limit=0,500`
+    `https://apiv2.gaana.com/home/gaana-radio/${category}?limit=0,${limit}${lang !== 'All' ? `&userlanguage=${encodeURIComponent(lang)}` : ''}&isChrome=1`
   );
   const stations = (data?.entities || []).map((e: any) => mapRawCollection(e, 'radio'));
 
   return {
+    source: `https://apiv2.gaana.com/home/gaana-radio/${category}`,
     mode: 'list',
     category,
+    language: lang,
     count: stations.length,
     stations,
   };
@@ -1373,7 +1693,7 @@ export async function searchGaana(options: { q: string; page?: number; pages?: n
     return { query: '', results: { tracks: [], albums: [], playlists: [], artists: [] } };
   }
   const startPage = Math.max(0, Number(options.page || 0) || 0);
-  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 2) || 2, 10));
+  const pagesToFetch = Math.max(1, Math.min(Number(options.pages || 1) || 1, 10));
   const pageIndices = Array.from({ length: pagesToFetch }, (_, i) => startPage + i);
 
   const pageResults = await Promise.allSettled(
@@ -1461,6 +1781,279 @@ export async function searchGaana(options: { q: string; page?: number; pages?: n
   };
 }
 
+async function resolveTrackSeed(options: {
+  id?: string;
+  trackIds?: string;
+  seokey?: string;
+}): Promise<{ trackIds: string[]; seokey?: string; language?: string; albumSeokey?: string; artistHint?: string }> {
+  const rawIds = String(options.trackIds || options.id || '')
+    .split(',')
+    .map((s) => s.trim().replace(/[^0-9]/g, ''))
+    .filter(Boolean);
+  const seokey = sanitizeSeokey(options.seokey);
+
+  if (rawIds.length > 0 && !seokey) {
+    return { trackIds: rawIds };
+  }
+
+  if (seokey) {
+    const info = await fetchJson<any>(
+      `https://gaana.com/apiv2?type=songInfo&seokey=${encodeURIComponent(seokey)}`,
+      'POST'
+    ).catch(() => null);
+    const id = info?.track_id ? String(info.track_id) : '';
+    const ids = id ? Array.from(new Set([id, ...rawIds])) : rawIds;
+    const artistHint = Array.isArray(info?.artist) ? info.artist[0]?.name : undefined;
+    return {
+      trackIds: ids,
+      seokey,
+      language: info?.language || undefined,
+      albumSeokey: info?.albumseokey || undefined,
+      artistHint,
+    };
+  }
+
+  return { trackIds: rawIds };
+}
+
+/**
+ * 12. Recommendations: Suggested Songs, Recommended Tracks & Similar Albums
+ */
+export async function getSuggestedSongs(options: {
+  trackIds?: string;
+  id?: string;
+  seokey?: string;
+  type?: number;
+} = {}) {
+  const type = Number(options.type ?? 1) || 1;
+  const seed = await resolveTrackSeed({
+    id: options.id,
+    trackIds: options.trackIds,
+    seokey: options.seokey,
+  });
+
+  if (seed.trackIds.length === 0) {
+    throw new Error('Missing trackIds, id, or seokey parameter');
+  }
+
+  const idsParam = seed.trackIds.join(',');
+  let tracks: GaanaTrack[] = [];
+  let source = `https://rec.gaana.com/recommendation/getSuggestedSongs?type=${type}&trackIds=${idsParam}`;
+
+  try {
+    const rec = await fetchJson<any>(
+      `https://rec.gaana.com/recommendation/getSuggestedSongs?type=${type}&trackIds=${encodeURIComponent(idsParam)}`
+    );
+    if (Array.isArray(rec?.tracks) && rec.tracks.length > 0) {
+      tracks = await mapTracksWithStreams(rec.tracks);
+    }
+  } catch {
+    // fallback below
+  }
+
+  // Fallback for older track IDs where rec.gaana.com returns empty: album / artist search tracks
+  if (tracks.length === 0 && seed.albumSeokey) {
+    try {
+      const alb = await fetchJson<any>(
+        `https://gaana.com/apiv2?type=albumDetail&seokey=${encodeURIComponent(seed.albumSeokey)}`,
+        'POST'
+      );
+      if (Array.isArray(alb?.tracks) && alb.tracks.length > 0) {
+        tracks = await mapTracksWithStreams(
+          alb.tracks.filter((t: any) => !seed.trackIds.includes(String(t.track_id)))
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (tracks.length === 0 && seed.artistHint) {
+    const searched = await searchGaana({ q: seed.artistHint, page: 0, pages: 1 }).catch(() => null);
+    if (searched?.results?.tracks?.length) {
+      tracks = searched.results.tracks.filter(
+        (t: any) => t.seokey !== seed.seokey && !seed.trackIds.includes(String(t.id))
+      );
+    }
+  }
+
+  return {
+    source,
+    trackIds: seed.trackIds,
+    seokey: seed.seokey || undefined,
+    count: tracks.length,
+    tracks,
+  };
+}
+
+export async function getRecommendedTracks(options: {
+  id?: string;
+  trackId?: string;
+  seokey?: string;
+} = {}) {
+  const seed = await resolveTrackSeed({
+    id: options.id || options.trackId,
+    seokey: options.seokey,
+  });
+
+  if (seed.trackIds.length === 0) {
+    throw new Error('Missing id, trackId, or seokey parameter');
+  }
+
+  const primaryId = seed.trackIds[0];
+  let tracks: GaanaTrack[] = [];
+
+  try {
+    const rec = await fetchJson<any>(
+      `https://rec.gaana.com/recommendation/recommendedTracks/${encodeURIComponent(primaryId)}?isChrome=1`
+    );
+    if (Array.isArray(rec?.tracks) && rec.tracks.length > 0) {
+      tracks = await mapTracksWithStreams(rec.tracks);
+    }
+  } catch {
+    // try getSuggestedSongs fallback
+  }
+
+  if (tracks.length === 0) {
+    const suggested = await getSuggestedSongs({
+      trackIds: primaryId,
+      seokey: seed.seokey,
+      type: 1,
+    }).catch(() => ({ tracks: [] as GaanaTrack[] }));
+    tracks = suggested.tracks || [];
+  }
+
+  return {
+    source: `https://rec.gaana.com/recommendation/recommendedTracks/${primaryId}`,
+    trackId: primaryId,
+    seokey: seed.seokey || undefined,
+    count: tracks.length,
+    tracks,
+  };
+}
+
+export async function getSimilarAlbums(options: {
+  albumId?: string;
+  id?: string;
+  seokey?: string;
+  lang?: string;
+  seedTrackIds?: string[];
+  includeSelfFallback?: boolean;
+} = {}) {
+  const seokey = sanitizeSeokey(options.seokey);
+  let albumId = String(options.albumId || options.id || '').replace(/[^0-9]/g, '');
+  let lang = options.lang ? normalizeLanguage(options.lang) : 'All';
+  let seedTrackIds = [...(options.seedTrackIds || [])];
+  let sourceSeokey = seokey;
+
+  if ((!albumId || seedTrackIds.length === 0) && seokey) {
+    const albDetail = await fetchJson<any>(
+      `https://gaana.com/apiv2?type=albumDetail&seokey=${encodeURIComponent(seokey)}`,
+      'POST'
+    ).catch(() => null);
+    if (albDetail?.album?.album_id && !albumId) {
+      albumId = String(albDetail.album.album_id);
+    }
+    if (albDetail?.album?.language && lang === 'All') {
+      lang = normalizeLanguage(albDetail.album.language);
+    }
+    if (Array.isArray(albDetail?.tracks) && seedTrackIds.length === 0) {
+      seedTrackIds = albDetail.tracks.map((t: any) => String(t.track_id || '')).filter(Boolean).slice(0, 5);
+    }
+  }
+
+  if (!albumId && !seokey) {
+    throw new Error('Missing albumId, id, or seokey parameter');
+  }
+
+  const albums: GaanaCollection[] = [];
+  const seen = new Set<string>();
+  if (sourceSeokey) seen.add(sourceSeokey.toLowerCase());
+  if (albumId) seen.add(albumId);
+
+  if (albumId) {
+    try {
+      const rec = await fetchJson<any>(
+        `https://rec.gaana.com/recommendation/similarAlbums/${encodeURIComponent(albumId)}?isChrome=1`
+      );
+      const raw = rec?.album || rec?.albums || rec?.entities || [];
+      for (const a of raw) {
+        const mapped = mapRawCollection(a, 'album');
+        const k = (mapped.seokey || mapped.id || mapped.title).toLowerCase();
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          albums.push(mapped);
+        }
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
+  // Derive unique similar albums from getSuggestedSongs seeded by the album's track IDs
+  if (albums.length === 0 && seedTrackIds.length > 0) {
+    try {
+      const suggested = await fetchJson<any>(
+        `https://rec.gaana.com/recommendation/getSuggestedSongs?type=1&trackIds=${encodeURIComponent(seedTrackIds.slice(0, 3).join(','))}`
+      );
+      for (const t of suggested?.tracks || []) {
+        const aSeo = sanitizeSeokey(t.albumseokey);
+        const aId = t.album_id ? String(t.album_id) : '';
+        if (!aSeo || seen.has(aSeo) || (aId && seen.has(aId))) continue;
+        seen.add(aSeo);
+        if (aId) seen.add(aId);
+        albums.push({
+          id: aId || aSeo,
+          seokey: aSeo,
+          title: t.album_title || aSeo,
+          subtitle: Array.isArray(t.artist)
+            ? t.artist.map((a: any) => a?.name).filter(Boolean).join(', ')
+            : undefined,
+          language: t.language || undefined,
+          releaseDate: normalizeReleaseDate(t.release_date),
+          artwork: fixArtworkUrl(t.artwork_large || t.atw || t.artwork),
+          type: 'album',
+          gaanaUrl: `https://gaana.com/album/${aSeo}`,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Supplemental same-language recent albums if still empty
+  if (albums.length === 0 && options.includeSelfFallback !== false) {
+    const langList = await fetchJson<any>(
+      `https://gaana.com/apiv2?type=albumList&page=0${lang !== 'All' ? `&language=${encodeURIComponent(lang)}` : ''}`,
+      'POST'
+    ).catch(() => null);
+    const sorted = (langList?.album || [])
+      .map((a: any) => mapRawCollection(a, 'album'))
+      .sort((a: GaanaCollection, b: GaanaCollection) =>
+        (b.releaseDate || '').localeCompare(a.releaseDate || '')
+      );
+    for (const mapped of sorted) {
+      const k = (mapped.seokey || mapped.id).toLowerCase();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        albums.push(mapped);
+        if (albums.length >= 20) break;
+      }
+    }
+  }
+
+  return {
+    source: albumId
+      ? `https://rec.gaana.com/recommendation/similarAlbums/${albumId}`
+      : 'https://rec.gaana.com/recommendation/similarAlbums',
+    albumId: albumId || undefined,
+    seokey: sourceSeokey || undefined,
+    language: lang,
+    count: albums.length,
+    albums,
+  };
+}
+
 export async function getSongInfo(options: { seokey: string }) {
   const seokey = sanitizeSeokey(options.seokey);
   if (!seokey) throw new Error('Missing song seokey parameter');
@@ -1477,20 +2070,29 @@ export async function getSongInfo(options: { seokey: string }) {
   const streamData = streamRes.status === 'fulfilled' ? streamRes.value : null;
 
   const track = streamData?.track?.title ? streamData.track : mapRawTrack(data);
+  if (!track.releaseDate && data?.release_date) {
+    track.releaseDate = normalizeReleaseDate(data.release_date);
+  }
   if (streamData?.streamUrls && !track.streamUrls) {
     track.streamUrls = streamData.streamUrls;
     track.streamUrl = streamData.streamUrl || undefined;
   }
+
+  const trackId = String(data?.track_id || track.id || '');
+  const recData = trackId
+    ? await getRecommendedTracks({ id: trackId, seokey }).catch(() => ({ tracks: [] as GaanaTrack[] }))
+    : { tracks: [] as GaanaTrack[] };
 
   return {
     track,
     playable: Boolean(track.streamUrl),
     streamUrl: track.streamUrl || null,
     streamUrls: track.streamUrls || null,
+    recommendedTracks: recData.tracks || [],
     rawMeta: {
       albumId: data?.album_id,
       trackId: data?.track_id || track.id,
-      releaseDate: data?.release_date,
+      releaseDate: track.releaseDate || normalizeReleaseDate(data?.release_date),
       popularity: data?.popularity,
       parentalWarning: data?.parental_warning,
     },
@@ -1535,6 +2137,7 @@ export async function handleGaanaApiRequest(request: Request): Promise<Response>
           '/api/charts?lang=Tamil&country=in&category=all',
           '/api/new-songs?lang=Tamil',
           '/api/new-releases?lang=Tamil',
+          '/api/new-tamil-songs',
           '/api/old-songs?lang=Tamil',
           '/api/moods-genres?seokey=',
           '/api/genres?seokey=',
@@ -1542,8 +2145,11 @@ export async function handleGaanaApiRequest(request: Request): Promise<Response>
           '/api/artists?lang=All&page=0&seokey=',
           '/api/playlists?lang=Tamil&category=top-charts&seokey=',
           '/api/music-labels?page=0&seokey=',
-          '/api/radio?category=popular&seokey=',
+          '/api/radio?category=popular&lang=Tamil&seokey=',
           '/api/podcasts?seokey=',
+          '/api/recommendations/suggested-songs?seokey=the-wedding-song-tamil',
+          '/api/recommendations/tracks?seokey=the-wedding-song-tamil',
+          '/api/recommendations/similar-albums?seokey=vishwanath-sons-tamil',
           '/api/stream?seokey=tum-hi-ho&quality=high',
           '/api/song?seokey=tum-hi-ho',
           '/api/search?q=anirudh&page=0',
@@ -1557,12 +2163,23 @@ export async function handleGaanaApiRequest(request: Request): Promise<Response>
         country: params.get('country') || 'in',
         category: params.get('category') || 'all',
       });
-    } else if (path === '/api/new-songs' || path === '/api/new-releases') {
+    } else if (
+      path === '/api/new-songs' ||
+      path === '/api/new-releases' ||
+      path === '/api/new-tamil-songs' ||
+      path === '/api/home/album/new-release' ||
+      path === '/api/home/new-release'
+    ) {
       payload = await getNewSongs({
-        lang: params.get('lang') || 'Tamil',
+        lang:
+          path === '/api/new-tamil-songs'
+            ? 'Tamil'
+            : params.get('lang') || params.get('userlanguage') || 'Tamil',
         country: params.get('country') || 'in',
         page: params.get('page') ? Number(params.get('page')) : undefined,
         pages: params.get('pages') ? Number(params.get('pages')) : undefined,
+        limit: params.get('limit') ? Number(params.get('limit')) : undefined,
+        sort: params.get('sort') || undefined,
       });
     } else if (path === '/api/old-songs') {
       payload = await getOldSongs({
@@ -1570,7 +2187,12 @@ export async function handleGaanaApiRequest(request: Request): Promise<Response>
         page: params.get('page') ? Number(params.get('page')) : undefined,
         pages: params.get('pages') ? Number(params.get('pages')) : undefined,
       });
-    } else if (path === '/api/moods-genres' || path === '/api/genres') {
+    } else if (
+      path === '/api/moods-genres' ||
+      path === '/api/genres' ||
+      path === '/api/home/discover' ||
+      path === '/api/home/discover/category-listing/178'
+    ) {
       payload = await getMoodsAndGenres({
         seokey: params.get('seokey') || undefined,
         limit: Number(params.get('limit') || 500),
@@ -1581,6 +2203,7 @@ export async function handleGaanaApiRequest(request: Request): Promise<Response>
         country: params.get('country') || 'in',
         page: params.get('page') ? Number(params.get('page')) : undefined,
         pages: params.get('pages') ? Number(params.get('pages')) : undefined,
+        sort: params.get('sort') || undefined,
         seokey: params.get('seokey') || undefined,
       });
     } else if (path === '/api/artists') {
@@ -1605,14 +2228,59 @@ export async function handleGaanaApiRequest(request: Request): Promise<Response>
         page: Number(params.get('page') || 0),
         limit: params.get('limit') ? Number(params.get('limit')) : undefined,
       });
-    } else if (path === '/api/radio') {
+    } else if (
+      path === '/api/radio' ||
+      path === '/api/home/gaana-radio/latest' ||
+      path === '/api/home/gaana-radio/popular'
+    ) {
+      const cat =
+        path === '/api/home/gaana-radio/latest'
+          ? 'latest'
+          : path === '/api/home/gaana-radio/popular'
+            ? 'popular'
+            : params.get('category') || 'popular';
       payload = await getRadio({
-        category: params.get('category') || 'popular',
+        category: cat,
+        lang: params.get('lang') || params.get('userlanguage') || 'All',
+        limit: params.get('limit') ? Number(params.get('limit')) : undefined,
         seokey: params.get('seokey') || undefined,
       });
     } else if (path === '/api/podcasts') {
       payload = await getPodcasts({
         seokey: params.get('seokey') || undefined,
+      });
+    } else if (
+      path === '/api/recommendations/suggested-songs' ||
+      path === '/api/recommendation/getSuggestedSongs'
+    ) {
+      payload = await getSuggestedSongs({
+        trackIds: params.get('trackIds') || undefined,
+        id: params.get('id') || undefined,
+        seokey: params.get('seokey') || undefined,
+        type: params.get('type') ? Number(params.get('type')) : 1,
+      });
+    } else if (
+      path === '/api/recommendations/tracks' ||
+      path === '/api/recommendation/recommendedTracks'
+    ) {
+      payload = await getRecommendedTracks({
+        id: params.get('id') || undefined,
+        trackId: params.get('trackId') || params.get('track_id') || undefined,
+        seokey: params.get('seokey') || undefined,
+      });
+    } else if (
+      path === '/api/recommendations/similar-albums' ||
+      path === '/api/recommendation/similarAlbums' ||
+      path.startsWith('/api/recommendation/similarAlbums/')
+    ) {
+      const suffixId = path.startsWith('/api/recommendation/similarAlbums/')
+        ? path.slice('/api/recommendation/similarAlbums/'.length)
+        : undefined;
+      payload = await getSimilarAlbums({
+        albumId: params.get('albumId') || params.get('album_id') || suffixId || undefined,
+        id: params.get('id') || undefined,
+        seokey: params.get('seokey') || undefined,
+        lang: params.get('lang') || undefined,
       });
     } else if (path === '/api/stream') {
       payload = await getTrackStream({

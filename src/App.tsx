@@ -101,6 +101,7 @@ export default function App() {
   const [chartCategory, setChartCategory] = useState<string>('all');
   const [playlistCategory, setPlaylistCategory] = useState<string>('top-charts');
   const [radioCategory, setRadioCategory] = useState<string>('popular');
+  const [sortMode, setSortMode] = useState<'latest' | 'feed'>('latest');
   const [page, setPage] = useState<number>(0);
   const [seokey, setSeokey] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('anirudh');
@@ -129,13 +130,14 @@ export default function App() {
       case 'new-songs':
         params.set('lang', lang);
         params.set('country', country);
-        params.set('page', String(page + 1));
-        params.set('pages', '2');
+        params.set('sort', sortMode);
+        params.set('page', String(page));
+        params.set('pages', '1');
         return `/api/new-songs?${params.toString()}`;
       case 'old-songs':
         params.set('lang', lang === 'All' ? 'Hindi' : lang);
         params.set('page', String(page + 1));
-        params.set('pages', '3');
+        params.set('pages', '1');
         return `/api/old-songs?${params.toString()}`;
       case 'charts':
         params.set('lang', lang);
@@ -154,8 +156,9 @@ export default function App() {
         } else {
           params.set('lang', lang);
           params.set('country', country);
+          params.set('sort', sortMode);
           params.set('page', String(page));
-          params.set('pages', '3');
+          params.set('pages', '1');
         }
         return `/api/albums?${params.toString()}`;
       case 'artists':
@@ -165,7 +168,7 @@ export default function App() {
           params.set('lang', lang);
           params.set('country', country);
           params.set('page', String(page));
-          params.set('pages', '3');
+          params.set('pages', '1');
         }
         return `/api/artists?${params.toString()}`;
       case 'playlists':
@@ -175,7 +178,7 @@ export default function App() {
           params.set('lang', lang);
           params.set('category', playlistCategory);
           params.set('page', String(page));
-          params.set('pages', '3');
+          params.set('pages', '1');
         }
         return `/api/playlists?${params.toString()}`;
       case 'music-labels':
@@ -191,6 +194,7 @@ export default function App() {
           params.set('seokey', seokey.trim());
         } else {
           params.set('category', radioCategory);
+          params.set('lang', lang);
         }
         return `/api/radio?${params.toString()}`;
       case 'podcasts':
@@ -202,7 +206,7 @@ export default function App() {
       case 'search':
         params.set('q', searchQuery.trim() || 'anirudh');
         params.set('page', String(page));
-        params.set('pages', '2');
+        params.set('pages', '1');
         return `/api/search?${params.toString()}`;
     }
   }, [
@@ -212,6 +216,7 @@ export default function App() {
     chartCategory,
     playlistCategory,
     radioCategory,
+    sortMode,
     page,
     seokey,
     searchQuery,
@@ -545,7 +550,7 @@ export default function App() {
 
                 {/* Parameter Controls */}
                 <div className="flex flex-wrap items-center gap-3">
-                  {['new-songs', 'old-songs', 'charts', 'albums', 'artists', 'playlists'].includes(activeModule) && !seokey && (
+                  {['new-songs', 'old-songs', 'charts', 'albums', 'artists', 'playlists', 'radio'].includes(activeModule) && !seokey && (
                     <label className="flex items-center gap-2 text-xs text-slate-600">
                       <span>Language</span>
                       <select
@@ -635,6 +640,20 @@ export default function App() {
                             {c}
                           </option>
                         ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {['new-songs', 'albums'].includes(activeModule) && !seokey && (
+                    <label className="flex items-center gap-2 text-xs text-slate-600">
+                      <span>Sort</span>
+                      <select
+                        value={sortMode}
+                        onChange={(e) => setSortMode(e.target.value as 'latest' | 'feed')}
+                        className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      >
+                        <option value="latest">Newest Release Date</option>
+                        <option value="feed">Default Feed Order</option>
                       </select>
                     </label>
                   )}
@@ -849,6 +868,7 @@ function VisualDataRenderer({
     data.songs ||
     data.tracks ||
     data.topTracks ||
+    data.recommendedTracks ||
     data.episodes ||
     data.data?.songs ||
     data.results?.tracks ||
@@ -880,9 +900,19 @@ function VisualDataRenderer({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 {detailHeader.language && <span>{detailHeader.language}</span>}
-                {detailHeader.trackCount !== undefined && (
+                {(detailHeader.releaseDate || data.rawMeta?.releaseDate) && (
                   <>
                     {detailHeader.language && <span aria-hidden="true">·</span>}
+                    <span className="font-mono tabular-nums text-slate-700">
+                      Released {detailHeader.releaseDate || data.rawMeta?.releaseDate}
+                    </span>
+                  </>
+                )}
+                {detailHeader.trackCount !== undefined && (
+                  <>
+                    {(detailHeader.language || detailHeader.releaseDate || data.rawMeta?.releaseDate) && (
+                      <span aria-hidden="true">·</span>
+                    )}
                     <span className="tabular-nums">{detailHeader.trackCount} tracks</span>
                   </>
                 )}
@@ -966,6 +996,7 @@ function VisualDataRenderer({
                   <th className="py-2.5 px-5 w-12">#</th>
                   <th className="py-2.5 px-3">Track</th>
                   <th className="py-2.5 px-3">Album</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Release Date</th>
                   <th className="py-2.5 px-3 text-right">Duration</th>
                   <th className="py-2.5 px-5 text-right">Action</th>
                 </tr>
@@ -1009,6 +1040,9 @@ function VisualDataRenderer({
                           t.album || '—'
                         )}
                       </td>
+                      <td className="py-2.5 px-3 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        {t.releaseDate || '—'}
+                      </td>
                       <td className="py-2.5 px-3 text-right font-mono text-xs text-slate-600 tabular-nums">
                         {t.duration || (t.streams ? `${Number(t.streams).toLocaleString()} plays` : '—')}
                       </td>
@@ -1048,6 +1082,11 @@ function VisualDataRenderer({
       <CollectionSection
         title="Albums"
         items={data.albums || data.newAlbums || data.data?.albums || data.results?.albums}
+        onSelect={(item) => item.seokey && onDrillDown('albums', item.seokey)}
+      />
+      <CollectionSection
+        title="Similar Albums"
+        items={data.similarAlbums}
         onSelect={(item) => item.seokey && onDrillDown('albums', item.seokey)}
       />
       <CollectionSection
@@ -1145,7 +1184,13 @@ function CollectionSection({
                 {item.rank !== undefined && (
                   <span className="font-mono text-slate-700 tabular-nums">#{item.rank}</span>
                 )}
-                {item.rank !== undefined && (item.subtitle || item.language) && (
+                {item.releaseDate && (
+                  <>
+                    {item.rank !== undefined && <span aria-hidden="true">·</span>}
+                    <span className="font-mono text-slate-700 tabular-nums shrink-0">{item.releaseDate}</span>
+                  </>
+                )}
+                {(item.rank !== undefined || item.releaseDate) && (item.subtitle || item.language) && (
                   <span aria-hidden="true">·</span>
                 )}
                 <span className="truncate">{item.subtitle || item.language || item.seokey}</span>

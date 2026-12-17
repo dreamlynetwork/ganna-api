@@ -28,7 +28,7 @@ npx wrangler deploy -c wrangler.worker.toml
 ## Endpoints
 
 - `GET /api/charts?lang=Tamil&country=in&category=all` — Live Gaana Charts (`songs`, `albums`, `playlists`, `artists`, `topMovers`) across all 16 languages
-- `GET /api/new-songs?lang=Tamil&page=1&pages=2` (alias `/api/new-releases`) — New Songs & Releases with decrypted HLS streams
+- `GET /api/new-songs?lang=Tamil&page=0&pages=3` (alias `/api/new-releases`) — New Songs & Releases with decrypted HLS streams
 - `GET /api/old-songs?lang=Tamil&page=1&pages=3` — Classic & Retro Songs across all languages
 - `GET /api/moods-genres` (alias `/api/genres`) & `?seokey=bollywood&limit=500` — All 200 Genres, Moods & Curated Collections
 - `GET /api/albums?lang=Tamil&page=0&pages=3` & `?seokey=aashiqui-2` — Unlimited Paginated Albums & Full Tracklists

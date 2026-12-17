@@ -18,6 +18,7 @@ export interface PlayableTrack {
   title: string;
   artists: string;
   artwork?: string;
+  releaseDate?: string;
   durationSec?: number;
   duration?: string;
   streamUrl?: string;
